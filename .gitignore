@@ -21,6 +21,8 @@ master.key
 *.keystore
 **/google-services.json
 **/GoogleService-Info.plist
+*firebase-adminsdk*.json
+*.mobileprovision
 
 # Frontend build outputs
 apps/web/dist/
