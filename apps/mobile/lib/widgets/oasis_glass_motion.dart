@@ -5,7 +5,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/physics.dart';
 import 'package:flutter/services.dart';
 
+import '../core/responsive.dart';
 import '../core/theme.dart';
+import 'oasis_ui.dart' show OasisBrandMark;
 
 /// Shared 120fps motion tokens and OS Reduced Motion helper for Oasis.
 class OasisMotion {
@@ -241,18 +243,26 @@ class GlassBottomSheetShell extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.c;
-    final bottomPad = MediaQuery.paddingOf(context).bottom;
+    final viewPad = MediaQuery.paddingOf(context);
     final maxH = maxHeightFraction != null
         ? MediaQuery.sizeOf(context).height * maxHeightFraction!
         : double.infinity;
 
     return Padding(
-      padding: EdgeInsets.fromLTRB(10, 24, 10, math.max(10, bottomPad)),
+      padding: EdgeInsets.fromLTRB(
+        math.max(10, viewPad.left + 8),
+        24,
+        math.max(10, viewPad.right + 8),
+        math.max(10, viewPad.bottom),
+      ),
       child: Align(
         alignment: Alignment.bottomCenter,
         heightFactor: 1.0,
         child: ConstrainedBox(
-          constraints: BoxConstraints(maxWidth: 520, maxHeight: maxH),
+          constraints: BoxConstraints(
+            maxWidth: OasisResponsive.maxSheetWidth,
+            maxHeight: maxH,
+          ),
           child: RepaintBoundary(
             child: DecoratedBox(
               decoration: BoxDecoration(
@@ -944,4 +954,692 @@ class _MappedAnim extends Animation<double> {
   AnimationStatus get status => _parent.status;
   @override
   double get value => _map(_parent.value);
+}
+
+/// Zero-BackdropFilter locked-120fps Liquid Glass vertical sidebar for iPhone Duo
+/// unfolded inner screens, landscape, and split-view multitasking.
+/// - Respects asymmetric leading/top/bottom SafeArea insets.
+/// - Underdamped Apple spring vertical pill indicator with drag-to-scrub & haptics.
+/// - Keeps navigation hierarchy strictly <= 2 levels with visible labels + badges.
+class GlassSideRail extends StatefulWidget {
+  final int currentIndex;
+  final ValueChanged<int> onTap;
+  final List<GlassDockItem> items;
+  final bool extended;
+
+  const GlassSideRail({
+    super.key,
+    required this.currentIndex,
+    required this.onTap,
+    required this.items,
+    this.extended = false,
+  });
+
+  @override
+  State<GlassSideRail> createState() => _GlassSideRailState();
+}
+
+class _GlassSideRailState extends State<GlassSideRail>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _posCtrl = AnimationController.unbounded(
+    vsync: this,
+    value: widget.currentIndex.toDouble(),
+  );
+  bool _dragging = false;
+
+  static const SpringDescription _iosSpring = SpringDescription(
+    mass: 1.0,
+    stiffness: 340.0,
+    damping: 25.0,
+  );
+
+  @override
+  void didUpdateWidget(covariant GlassSideRail oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.currentIndex != widget.currentIndex && !_dragging) {
+      if (OasisMotion.reduceMotion(context)) {
+        _posCtrl.value = widget.currentIndex.toDouble();
+      } else {
+        _posCtrl.animateWith(
+          SpringSimulation(
+            _iosSpring,
+            _posCtrl.value,
+            widget.currentIndex.toDouble(),
+            _posCtrl.velocity,
+          ),
+        );
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _posCtrl.dispose();
+    super.dispose();
+  }
+
+  void _scrubUpdate(double localY, double slotH, int n) {
+    if (slotH <= 0 || n <= 1) return;
+    final target =
+        ((localY - slotH / 2) / slotH).clamp(0.0, (n - 1).toDouble());
+    _posCtrl.value = target;
+  }
+
+  void _scrubEnd(double velocityPy, double slotH, int n) {
+    _dragging = false;
+    final snapped = _posCtrl.value.round().clamp(0, n - 1);
+    final velUnits = slotH > 0 ? velocityPy / slotH : 0.0;
+    if (OasisMotion.reduceMotion(context)) {
+      _posCtrl.value = snapped.toDouble();
+    } else {
+      _posCtrl.animateWith(
+        SpringSimulation(
+          _iosSpring,
+          _posCtrl.value,
+          snapped.toDouble(),
+          velUnits,
+        ),
+      );
+    }
+    if (snapped != widget.currentIndex) {
+      HapticFeedback.selectionClick();
+      widget.onTap(snapped);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.c;
+    final n = widget.items.length;
+    final rm = OasisMotion.reduceMotion(context);
+    final railW = widget.extended
+        ? OasisResponsive.extendedRailWidth
+        : OasisResponsive.railWidth;
+    final itemH = widget.extended ? 50.0 : 62.0;
+    final groupH = itemH * n;
+    final viewPad = MediaQuery.paddingOf(context);
+
+    return SafeArea(
+      right: false,
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(
+          math.max(10, viewPad.left > 0 ? 4 : 10),
+          10,
+          4,
+          10,
+        ),
+        child: RepaintBoundary(
+          child: SizedBox(
+            width: railW,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(24),
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: c.dockShell,
+                ),
+                border: Border.all(
+                  color: c.isDark
+                      ? Colors.white.withAlpha(46)
+                      : Colors.black.withAlpha(22),
+                  width: 0.9,
+                ),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withAlpha(c.isDark ? 120 : 20),
+                    blurRadius: 20,
+                    offset: const Offset(0, 6),
+                    spreadRadius: -4,
+                  ),
+                ],
+              ),
+              child: Padding(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 6, vertical: 14),
+                child: Column(
+                  children: [
+                    Padding(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: widget.extended ? 10 : 0,
+                        vertical: 4,
+                      ),
+                      child: Row(
+                        mainAxisAlignment: widget.extended
+                            ? MainAxisAlignment.start
+                            : MainAxisAlignment.center,
+                        children: [
+                          const OasisBrandMark(size: 26),
+                          if (widget.extended) ...[
+                            const SizedBox(width: 10),
+                            Flexible(
+                              child: Text(
+                                'Oasis',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w700,
+                                  color: c.text,
+                                  letterSpacing: -0.2,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    Expanded(
+                      child: Align(
+                        alignment: Alignment.topCenter,
+                        child: SingleChildScrollView(
+                          physics: const BouncingScrollPhysics(),
+                          child: SizedBox(
+                            height: groupH,
+                            child: GestureDetector(
+                              behavior: HitTestBehavior.translucent,
+                              onVerticalDragStart: (d) {
+                                _dragging = true;
+                                _posCtrl.stop();
+                                _scrubUpdate(d.localPosition.dy, itemH, n);
+                              },
+                              onVerticalDragUpdate: (d) {
+                                _scrubUpdate(d.localPosition.dy, itemH, n);
+                              },
+                              onVerticalDragEnd: (d) {
+                                _scrubEnd(d.primaryVelocity ?? 0, itemH, n);
+                              },
+                              onVerticalDragCancel: () {
+                                _scrubEnd(0, itemH, n);
+                              },
+                              child: AnimatedBuilder(
+                                animation: _posCtrl,
+                                builder: (_, __) {
+                                  final pos = _posCtrl.value
+                                      .clamp(0.0, (n - 1).toDouble());
+                                  final vel = _posCtrl.velocity;
+                                  final stretch = rm
+                                      ? 0.0
+                                      : (vel.abs() / 18.0).clamp(0.0, 0.16);
+                                  final dy = pos * itemH;
+
+                                  return Stack(
+                                    clipBehavior: Clip.none,
+                                    children: [
+                                      Positioned(
+                                        left: 0,
+                                        right: 0,
+                                        top: 0,
+                                        height: itemH,
+                                        child: Transform.translate(
+                                          offset: Offset(0, dy),
+                                          child: Transform(
+                                            alignment: Alignment.center,
+                                            transform:
+                                                Matrix4.diagonal3Values(
+                                              1.0 - stretch * 0.25,
+                                              1.0 + stretch * 0.45,
+                                              1.0,
+                                            ),
+                                            child: DecoratedBox(
+                                              decoration: BoxDecoration(
+                                                borderRadius:
+                                                    BorderRadius.circular(16),
+                                                gradient: LinearGradient(
+                                                  begin: Alignment.topCenter,
+                                                  end: Alignment.bottomCenter,
+                                                  colors: c.dockLens,
+                                                ),
+                                                border: Border.all(
+                                                  color: c.dockLensBorder,
+                                                  width: 0.8,
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                      Column(
+                                        children: [
+                                          for (int i = 0; i < n; i++)
+                                            SizedBox(
+                                              height: itemH,
+                                              width: double.infinity,
+                                              child: _SideRailTab(
+                                                item: widget.items[i],
+                                                extended: widget.extended,
+                                                closeness:
+                                                    (1.0 - (pos - i).abs())
+                                                        .clamp(0.0, 1.0),
+                                                reduceMotion: rm,
+                                                activeColor: c.dockActive,
+                                                inactiveColor: c.dockInactive,
+                                                badgeBg: c.bad,
+                                                onTap: () {
+                                                  HapticFeedback
+                                                      .selectionClick();
+                                                  widget.onTap(i);
+                                                },
+                                              ),
+                                            ),
+                                        ],
+                                      ),
+                                    ],
+                                  );
+                                },
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SideRailTab extends StatelessWidget {
+  final GlassDockItem item;
+  final bool extended;
+  final double closeness;
+  final bool reduceMotion;
+  final Color activeColor;
+  final Color inactiveColor;
+  final Color badgeBg;
+  final VoidCallback onTap;
+
+  const _SideRailTab({
+    required this.item,
+    required this.extended,
+    required this.closeness,
+    required this.reduceMotion,
+    required this.activeColor,
+    required this.inactiveColor,
+    required this.badgeBg,
+    required this.onTap,
+  });
+
+  Widget _badge() => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+        constraints: const BoxConstraints(minWidth: 16),
+        decoration: BoxDecoration(
+          color: badgeBg,
+          borderRadius: BorderRadius.circular(999),
+        ),
+        child: Text(
+          item.badgeCount > 99 ? '99+' : '${item.badgeCount}',
+          textAlign: TextAlign.center,
+          style: const TextStyle(
+            color: Colors.white,
+            fontSize: 9.5,
+            fontWeight: FontWeight.w700,
+            height: 1.15,
+          ),
+        ),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final color = Color.lerp(inactiveColor, activeColor, closeness)!;
+    final scale = reduceMotion ? 1.0 : (1.0 + closeness * 0.06);
+    final iconWidget = Icon(
+      closeness > 0.5 ? item.activeIcon : item.icon,
+      size: 21,
+      color: color,
+    );
+
+    if (extended) {
+      return GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14),
+          child: Row(
+            children: [
+              Transform.scale(scale: scale, child: iconWidget),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  item.label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 13.5,
+                    fontWeight:
+                        closeness > 0.5 ? FontWeight.w600 : FontWeight.w500,
+                    color: color,
+                  ),
+                ),
+              ),
+              if (item.badgeCount > 0) _badge(),
+            ],
+          ),
+        ),
+      );
+    }
+
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Transform.scale(
+            scale: scale,
+            child: Stack(
+              clipBehavior: Clip.none,
+              children: [
+                iconWidget,
+                if (item.badgeCount > 0)
+                  Positioned(right: -9, top: -4, child: _badge()),
+              ],
+            ),
+          ),
+          const SizedBox(height: 3),
+          Text(
+            item.label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 10.5,
+              fontWeight: closeness > 0.5 ? FontWeight.w600 : FontWeight.w500,
+              color: color,
+              letterSpacing: -0.1,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Crisp iOS-style Liquid Glass back button (>= 44x44 touch target).
+class OasisBackButton extends StatelessWidget {
+  final VoidCallback? onBack;
+  final String tooltip;
+
+  const OasisBackButton({
+    super.key,
+    this.onBack,
+    this.tooltip = '返回',
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.c;
+    return Center(
+      child: Tooltip(
+        message: tooltip,
+        child: Material(
+          type: MaterialType.transparency,
+          child: InkWell(
+            customBorder: const CircleBorder(),
+            onTap: () {
+              HapticFeedback.lightImpact();
+              if (onBack != null) {
+                onBack!();
+              } else {
+                Navigator.of(context).maybePop();
+              }
+            },
+            child: SizedBox.square(
+              dimension: 44,
+              child: Center(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: c.glassFill,
+                    ),
+                    border: Border.all(color: c.glassBorder, width: 0.85),
+                  ),
+                  child: SizedBox.square(
+                    dimension: 34,
+                    child: Icon(
+                      Icons.arrow_back_ios_new_rounded,
+                      size: 16,
+                      color: c.text,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Vertical Liquid Glass back & action rail anchored on the leading edge for
+/// pushed sub-pages on unfolded iPhone Duo / landscape displays.
+/// Places a compact chevron at top AND a thumb-reachable 「返回」 pill at bottom.
+class GlassSubPageBackRail extends StatelessWidget {
+  final VoidCallback onBack;
+  final List<Widget>? railActions;
+
+  const GlassSubPageBackRail({
+    super.key,
+    required this.onBack,
+    this.railActions,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.c;
+    final viewPad = MediaQuery.paddingOf(context);
+    return SafeArea(
+      right: false,
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(
+          math.max(10, viewPad.left > 0 ? 4 : 10),
+          10,
+          4,
+          10,
+        ),
+        child: RepaintBoundary(
+          child: SizedBox(
+            width: OasisResponsive.subPageBackRailWidth,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(24),
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: c.dockShell,
+                ),
+                border: Border.all(
+                  color: c.isDark
+                      ? Colors.white.withAlpha(46)
+                      : Colors.black.withAlpha(22),
+                  width: 0.9,
+                ),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withAlpha(c.isDark ? 120 : 20),
+                    blurRadius: 20,
+                    offset: const Offset(0, 6),
+                    spreadRadius: -4,
+                  ),
+                ],
+              ),
+              child: Padding(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 6, vertical: 12),
+                child: Column(
+                  children: [
+                    OasisBackButton(onBack: onBack),
+                    if (railActions != null && railActions!.isNotEmpty) ...[
+                      const SizedBox(height: 10),
+                      Divider(
+                        height: 1,
+                        indent: 10,
+                        endIndent: 10,
+                        color: c.divider,
+                      ),
+                      const SizedBox(height: 8),
+                      for (final act in railActions!)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 2),
+                          child: act,
+                        ),
+                    ],
+                    const Spacer(),
+                    Semantics(
+                      button: true,
+                      label: '返回',
+                      child: Tooltip(
+                        message: '返回上一页',
+                        child: Material(
+                          type: MaterialType.transparency,
+                          borderRadius: BorderRadius.circular(18),
+                          clipBehavior: Clip.antiAlias,
+                          child: InkWell(
+                            key: const Key('duo_back_button'),
+                            onTap: () {
+                              HapticFeedback.lightImpact();
+                              onBack();
+                            },
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                borderRadius: BorderRadius.circular(18),
+                                gradient: LinearGradient(
+                                  begin: Alignment.topCenter,
+                                  end: Alignment.bottomCenter,
+                                  colors: c.dockLens,
+                                ),
+                                border: Border.all(
+                                  color: c.dockLensBorder,
+                                  width: 0.85,
+                                ),
+                              ),
+                              child: SizedBox(
+                                width: 56,
+                                height: 62,
+                                child: Column(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    Icon(
+                                      Icons.arrow_back_ios_new_rounded,
+                                      size: 18,
+                                      color: c.dockActive,
+                                    ),
+                                    const SizedBox(height: 3),
+                                    Text(
+                                      '返回',
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w600,
+                                        color: c.dockActive,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Drop-in adaptive scaffold for pushed sub-pages:
+/// - Compact (phone / iPhone Duo folded): crisp Glass [OasisBackButton] in AppBar + swipe-back.
+/// - Expanded (iPhone Duo unfolded / landscape): vertical [GlassSubPageBackRail] on the
+///   leading edge with thumb-reachable bottom 「返回」 pill and optional [railActions].
+/// - Keyboard Escape shortcut pops automatically on hardware keyboards / simulators.
+class OasisSubPageScaffold extends StatelessWidget {
+  final Widget? title;
+  final List<Widget>? actions;
+  final PreferredSizeWidget? bottom;
+  final Widget body;
+  final Color? backgroundColor;
+  final VoidCallback? onBack;
+  final List<Widget>? railActions;
+
+  const OasisSubPageScaffold({
+    super.key,
+    this.title,
+    this.actions,
+    this.bottom,
+    required this.body,
+    this.backgroundColor,
+    this.onBack,
+    this.railActions,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.c;
+    final expanded = OasisResponsive.isExpanded(context);
+    final canPop = Navigator.of(context).canPop() || onBack != null;
+    final handleBack = onBack ?? () => Navigator.of(context).maybePop();
+
+    final content = expanded
+        ? ColoredBox(
+            color: backgroundColor ?? c.bg,
+            child: Row(
+              children: [
+                if (canPop)
+                  GlassSubPageBackRail(
+                    onBack: handleBack,
+                    railActions: railActions,
+                  ),
+                Expanded(
+                  child: Scaffold(
+                    backgroundColor: backgroundColor ?? Colors.transparent,
+                    appBar: AppBar(
+                      automaticallyImplyLeading: false,
+                      title: title,
+                      actions: actions,
+                      bottom: bottom,
+                    ),
+                    body: SafeArea(
+                      left: false,
+                      top: false,
+                      child: body,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          )
+        : Scaffold(
+            backgroundColor: backgroundColor,
+            appBar: AppBar(
+              automaticallyImplyLeading: false,
+              leading: canPop ? OasisBackButton(onBack: handleBack) : null,
+              title: title,
+              actions: actions,
+              bottom: bottom,
+            ),
+            body: body,
+          );
+
+    if (!canPop) return content;
+    return CallbackShortcuts(
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.escape): handleBack,
+      },
+      child: content,
+    );
+  }
 }

@@ -3,6 +3,7 @@ import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/providers.dart';
+import '../../core/responsive.dart';
 import '../../core/theme.dart';
 import '../../widgets/oasis_glass_motion.dart';
 import '../../widgets/oasis_ui.dart';
@@ -79,96 +80,112 @@ class OverviewPage extends ConsumerWidget {
 
                   return RefreshIndicator(
             onRefresh: () => ref.read(fleetProvider.notifier).refresh(),
-            child: ListView(
-              physics: OasisMotion.scrollPhysics,
-              scrollCacheExtent: const ScrollCacheExtent.pixels(600),
-              padding: const EdgeInsets.fromLTRB(16, 4, 16, 108),
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: _StatTile(
-                        label: '矿机',
-                        value: '${s.totalRigs}',
-                        unit: '台',
-                        onTap: () => onOpenTab(1),
-                        footer: Text.rich(
+            child: LayoutBuilder(
+              builder: (_, constraints) {
+                final wide = OasisResponsive.kpiColumns(constraints.maxWidth) == 4;
+                final bottomPad = OasisResponsive.bottomScrollPadding(context);
+                final tileMachines = _StatTile(
+                  label: '矿机',
+                  value: '${s.totalRigs}',
+                  unit: '台',
+                  onTap: () => onOpenTab(1),
+                  footer: Text.rich(
+                    TextSpan(
+                      children: [
+                        TextSpan(
+                            text: '在线 ${s.onlineRigs}  ',
+                            style: TextStyle(color: c.okText)),
+                        TextSpan(
+                            text: '离线 ${s.offlineRigs}  ',
+                            style: TextStyle(color: c.badText)),
+                        if (s.issueRigs > 0)
                           TextSpan(
-                            children: [
-                              TextSpan(
-                                  text: '在线 ${s.onlineRigs}  ',
-                                  style: TextStyle(color: c.okText)),
-                              TextSpan(
-                                  text: '离线 ${s.offlineRigs}  ',
-                                  style: TextStyle(color: c.badText)),
-                              if (s.issueRigs > 0)
-                                TextSpan(
-                                    text: '问题 ${s.issueRigs}',
-                                    style: TextStyle(color: c.amberText)),
-                            ],
-                          ),
-                          style: const TextStyle(fontSize: 12),
-                        ),
-                      ),
+                              text: '问题 ${s.issueRigs}',
+                              style: TextStyle(color: c.amberText)),
+                      ],
                     ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: _StatTile(
-                        label: mainRate == null
-                            ? '显卡 / 算力'
-                            : '${mainRate.coin}${mainRate.algorithm.isEmpty ? '' : ' · ${mainRate.algorithm}'}',
-                        value: mainParts != null ? mainParts.$1 : '${s.totalGpus}',
-                        unit: mainParts != null ? mainParts.$2 : 'GPU',
-                        valueColor: mainParts != null ? c.rate : null,
-                        footer: Text(
-                          mainRate == null
-                              ? (s.totalThreads > 0
-                                  ? '共 ${s.totalThreads} 线程 · 暂无算力'
-                                  : '没有矿工在出算力')
-                              : '${mainRate.rigs} 台出算力 · ${s.totalGpus} 卡',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(fontSize: 12, color: c.muted),
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                );
+                final tileRate = _StatTile(
+                  label: mainRate == null
+                      ? '显卡 / 算力'
+                      : '${mainRate.coin}${mainRate.algorithm.isEmpty ? '' : ' · ${mainRate.algorithm}'}',
+                  value: mainParts != null ? mainParts.$1 : '${s.totalGpus}',
+                  unit: mainParts != null ? mainParts.$2 : 'GPU',
+                  valueColor: mainParts != null ? c.rate : null,
+                  footer: Text(
+                    mainRate == null
+                        ? (s.totalThreads > 0
+                            ? '共 ${s.totalThreads} 线程 · 暂无算力'
+                            : '没有矿工在出算力')
+                        : '${mainRate.rigs} 台出算力 · ${s.totalGpus} 卡',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 12, color: c.muted),
+                  ),
+                );
+                final tilePower = _StatTile(
+                  label: '总功耗',
+                  value: s.hasPower
+                      ? (s.totalPowerW / 1000).toStringAsFixed(2)
+                      : '—',
+                  unit: 'kW',
+                  footer: Text(
+                    s.bmcOnlineCount > 0
+                        ? 'BMC 在线 ${s.bmcOnlineCount} 台'
+                        : '${s.totalPowerW.round()} W 实时估算',
+                    style: TextStyle(fontSize: 12, color: c.muted),
+                  ),
+                );
+                final tileCost = _StatTile(
+                  label: '预估电费',
+                  value: s.dailyCostCny == null
+                      ? '—'
+                      : '¥${s.dailyCostCny!.toStringAsFixed(1)}',
+                  unit: '/日',
+                  onTap: () => showFarmEnrollSheet(context, ref),
+                  footer: Text(
+                    '${price.toStringAsFixed(2)} 元/度',
+                    style: TextStyle(fontSize: 12, color: c.muted),
+                  ),
+                );
+
+                return AdaptiveWidthFrame(
+                  child: ListView(
+                    physics: OasisMotion.scrollPhysics,
+                    scrollCacheExtent: const ScrollCacheExtent.pixels(600),
+                    padding: EdgeInsets.fromLTRB(16, 4, 16, bottomPad),
+                    children: [
+                      if (wide)
+                        Row(
+                          children: [
+                            Expanded(child: tileMachines),
+                            const SizedBox(width: 10),
+                            Expanded(child: tileRate),
+                            const SizedBox(width: 10),
+                            Expanded(child: tilePower),
+                            const SizedBox(width: 10),
+                            Expanded(child: tileCost),
+                          ],
+                        )
+                      else ...[
+                        Row(
+                          children: [
+                            Expanded(child: tileMachines),
+                            const SizedBox(width: 10),
+                            Expanded(child: tileRate),
+                          ],
                         ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                Row(
-                  children: [
-                    Expanded(
-                      child: _StatTile(
-                        label: '总功耗',
-                        value: s.hasPower
-                            ? (s.totalPowerW / 1000).toStringAsFixed(2)
-                            : '—',
-                        unit: 'kW',
-                        footer: Text(
-                          s.bmcOnlineCount > 0
-                              ? 'BMC 在线 ${s.bmcOnlineCount} 台'
-                              : '${s.totalPowerW.round()} W 实时估算',
-                          style: TextStyle(fontSize: 12, color: c.muted),
+                        const SizedBox(height: 10),
+                        Row(
+                          children: [
+                            Expanded(child: tilePower),
+                            const SizedBox(width: 10),
+                            Expanded(child: tileCost),
+                          ],
                         ),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: _StatTile(
-                        label: '预估电费',
-                        value: s.dailyCostCny == null
-                            ? '—'
-                            : '¥${s.dailyCostCny!.toStringAsFixed(1)}',
-                        unit: '/日',
-                        onTap: () => showFarmEnrollSheet(context, ref),
-                        footer: Text(
-                          '${price.toStringAsFixed(2)} 元/度',
-                          style: TextStyle(fontSize: 12, color: c.muted),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
+                      ],
                 if (s.rateCards.length > 1) ...[
                   const SizedBox(height: 10),
                   OasisPanel(
@@ -292,8 +309,11 @@ class OverviewPage extends ConsumerWidget {
                   ],
                 ),
                 ],
-              ),
-            );
+                  ),
+                );
+              },
+            ),
+          );
         },
       ),
     );

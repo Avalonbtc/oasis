@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/clock/server_clock_provider.dart';
 import '../../core/providers.dart';
+import '../../core/responsive.dart';
 import '../../core/theme.dart';
 import '../../widgets/oasis_glass_motion.dart';
 import '../../widgets/oasis_ui.dart';
@@ -60,68 +61,70 @@ class _MachineDetailPageState extends ConsumerState<MachineDetailPage>
 
     if (m == null) {
       return machineAsync.when(
-        loading: () => Scaffold(
-          appBar: AppBar(title: const Text('矿机详情')),
-          body: const Center(child: CircularProgressIndicator()),
+        loading: () => const OasisSubPageScaffold(
+          title: Text('矿机详情'),
+          body: Center(child: CircularProgressIndicator()),
         ),
-        error: (e, _) => Scaffold(
-          appBar: AppBar(title: const Text('矿机详情')),
+        error: (e, _) => OasisSubPageScaffold(
+          title: const Text('矿机详情'),
           body: EmptyHint('加载失败：$e', icon: Icons.cloud_off_outlined),
         ),
-        data: (_) => Scaffold(
-          appBar: AppBar(),
-          body: const EmptyHint('未找到这台矿机'),
+        data: (_) => const OasisSubPageScaffold(
+          body: EmptyHint('未找到这台矿机'),
         ),
       );
     }
 
     final row = deriveMachine(m, now);
     final look = machineLook(c, row);
-    return Scaffold(
-      appBar: AppBar(
-        title: Row(
-          children: [
-            Flexible(
-              child: Text(row.name, overflow: TextOverflow.ellipsis),
-            ),
-            const SizedBox(width: 8),
-            StatusTag(look.label, fg: look.fg, bg: look.bg),
-          ],
-        ),
-        actions: [
-          IconButton(
-            tooltip: '终端',
-            onPressed: () => _openTerminal(row),
-            icon: const Icon(Icons.terminal_rounded),
+    void refreshAll() {
+      ref.invalidate(machineDetailProvider(widget.machineId));
+      ref.invalidate(machineMessagesProvider(widget.machineId));
+      ref.invalidate(bmcSensorsProvider(widget.machineId));
+      ref.invalidate(biosSnapshotProvider(widget.machineId));
+    }
+
+    final actionButtons = <Widget>[
+      IconButton(
+        tooltip: '终端',
+        onPressed: () => _openTerminal(row),
+        icon: const Icon(Icons.terminal_rounded),
+      ),
+      IconButton(
+        tooltip: '操作',
+        onPressed: () => showBatchActionSheet(context, ref, [row]),
+        icon: Icon(Icons.bolt_rounded, color: c.accent),
+      ),
+      IconButton(
+        tooltip: '刷新',
+        onPressed: refreshAll,
+        icon: const Icon(Icons.refresh_rounded),
+      ),
+    ];
+
+    return OasisSubPageScaffold(
+      title: Row(
+        children: [
+          Flexible(
+            child: Text(row.name, overflow: TextOverflow.ellipsis),
           ),
-          IconButton(
-            tooltip: '操作',
-            onPressed: () => showBatchActionSheet(context, ref, [row]),
-            icon: Icon(Icons.bolt_rounded, color: c.accent),
-          ),
-          IconButton(
-            tooltip: '刷新',
-            onPressed: () {
-              ref.invalidate(machineDetailProvider(widget.machineId));
-              ref.invalidate(machineMessagesProvider(widget.machineId));
-              ref.invalidate(bmcSensorsProvider(widget.machineId));
-              ref.invalidate(biosSnapshotProvider(widget.machineId));
-            },
-            icon: const Icon(Icons.refresh_rounded),
-          ),
+          const SizedBox(width: 8),
+          StatusTag(look.label, fg: look.fg, bg: look.bg),
         ],
-        bottom: TabBar(
-          controller: _tabs,
-          isScrollable: true,
-          tabs: const [
-            Tab(text: '概述'),
-            Tab(text: '矿工'),
-            Tab(text: '超频'),
-            Tab(text: '统计'),
-            Tab(text: '活动'),
-            Tab(text: 'BMC'),
-          ],
-        ),
+      ),
+      actions: OasisResponsive.isExpanded(context) ? null : actionButtons,
+      railActions: actionButtons,
+      bottom: TabBar(
+        controller: _tabs,
+        isScrollable: true,
+        tabs: const [
+          Tab(text: '概述'),
+          Tab(text: '矿工'),
+          Tab(text: '超频'),
+          Tab(text: '统计'),
+          Tab(text: '活动'),
+          Tab(text: 'BMC'),
+        ],
       ),
       body: TabBarView(
         controller: _tabs,
@@ -155,11 +158,16 @@ class _OverviewTab extends ConsumerWidget {
 
     return RefreshIndicator(
       onRefresh: () async => ref.invalidate(machineDetailProvider(r.id)),
-      child: ListView(
-        physics: OasisMotion.scrollPhysics,
-        scrollCacheExtent: const ScrollCacheExtent.pixels(600),
-        padding: const EdgeInsets.all(16),
-        children: [
+      child: AdaptiveWidthFrame(
+        child: LayoutBuilder(
+          builder: (_, constraints) {
+            final twoColGpus =
+                OasisResponsive.cardColumns(constraints.maxWidth) == 2;
+            return ListView(
+              physics: OasisMotion.scrollPhysics,
+              scrollCacheExtent: const ScrollCacheExtent.pixels(600),
+              padding: const EdgeInsets.all(16),
+              children: [
           if (!r.online) ...[
             NoticeBox(
               r.offlineDurationSec != null
@@ -217,14 +225,41 @@ class _OverviewTab extends ConsumerWidget {
                 label: const Text('全部超频'),
               ),
             ),
-            for (int i = 0; i < r.gpus.length; i++) ...[
-              _GpuFlatCard(
-                index: i,
-                gpu: r.gpus[i],
-                onTapOc: onJumpToOc,
-              ),
-              const SizedBox(height: 8),
-            ],
+            if (twoColGpus)
+              for (int i = 0; i < r.gpus.length; i += 2) ...[
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: _GpuFlatCard(
+                        index: i,
+                        gpu: r.gpus[i],
+                        onTapOc: onJumpToOc,
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: i + 1 < r.gpus.length
+                          ? _GpuFlatCard(
+                              index: i + 1,
+                              gpu: r.gpus[i + 1],
+                              onTapOc: onJumpToOc,
+                            )
+                          : const SizedBox.shrink(),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+              ]
+            else
+              for (int i = 0; i < r.gpus.length; i++) ...[
+                _GpuFlatCard(
+                  index: i,
+                  gpu: r.gpus[i],
+                  onTapOc: onJumpToOc,
+                ),
+                const SizedBox(height: 8),
+              ],
           ],
           const SectionLabel('硬件与系统'),
           OasisPanel(
@@ -293,7 +328,10 @@ class _OverviewTab extends ConsumerWidget {
               ],
             ),
           ),
-        ],
+              ],
+            );
+          },
+        ),
       ),
     );
   }

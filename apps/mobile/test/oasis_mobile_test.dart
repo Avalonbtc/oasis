@@ -628,6 +628,201 @@ void main() {
       expect(refresh, 'refresh-2');
     });
   });
+
+  group('iPhone Duo adaptive sidebar & back button', () {
+    Widget buildShellApp({
+      required Size size,
+      EdgeInsets padding = EdgeInsets.zero,
+      int initialTab = 0,
+      ValueChanged<int>? onTabChanged,
+    }) {
+      return ProviderScope(
+        overrides: [
+          serverClockProvider.overrideWith((ref) => Stream.value(fixedNow)),
+          fleetProvider.overrideWith(() => _FakeFleetNotifier([rtxMachine])),
+          farmsProvider.overrideWith((ref) async => const []),
+          flightSheetsProvider.overrideWith((ref) async => const []),
+          walletsProvider.overrideWith((ref) async => const []),
+          alertDeliveriesProvider.overrideWith((ref) async => const []),
+        ],
+        child: MaterialApp(
+          theme: OasisTheme.dark(),
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context).copyWith(size: size, padding: padding),
+            child: child!,
+          ),
+          home: _StatefulShellHost(
+            initialTab: initialTab,
+            onTabChanged: onTabChanged,
+          ),
+        ),
+      );
+    }
+
+    testWidgets('compact cover screen (390x844) uses GlassFloatingDock', (tester) async {
+      await tester.binding.setSurfaceSize(const Size(390, 844));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      await tester.pumpWidget(buildShellApp(size: const Size(390, 844)));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(GlassFloatingDock), findsOneWidget);
+      expect(find.byType(GlassSideRail), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets(
+      'unfolded inner display (840x900) with asymmetric SafeArea uses GlassSideRail',
+      (tester) async {
+        await tester.binding.setSurfaceSize(const Size(840, 900));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        await tester.pumpWidget(
+          buildShellApp(
+            size: const Size(840, 900),
+            padding: const EdgeInsets.only(left: 34, right: 12, top: 24, bottom: 20),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.byType(GlassSideRail), findsOneWidget);
+        expect(find.byType(GlassFloatingDock), findsNothing);
+        expect(tester.takeException(), isNull);
+
+        for (final label in const ['矿机', '飞行表', '通知', '更多', '总览']) {
+          await tester.tap(find.text(label).last);
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull);
+        }
+      },
+    );
+
+    testWidgets(
+      'mid-session fold -> unfold resize preserves active tab index',
+      (tester) async {
+        final tabKey = GlobalKey<_StatefulShellHostState>();
+        tester.view.devicePixelRatio = 1.0;
+        tester.view.physicalSize = const Size(390, 844);
+        addTearDown(tester.view.reset);
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              serverClockProvider.overrideWith((ref) => Stream.value(fixedNow)),
+              fleetProvider.overrideWith(() => _FakeFleetNotifier([rtxMachine])),
+              farmsProvider.overrideWith((ref) async => const []),
+              flightSheetsProvider.overrideWith((ref) async => const []),
+              walletsProvider.overrideWith((ref) async => const []),
+              alertDeliveriesProvider.overrideWith((ref) async => const []),
+            ],
+            child: MaterialApp(
+              theme: OasisTheme.dark(),
+              home: _StatefulShellHost(key: tabKey, initialTab: 0),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.byType(GlassFloatingDock), findsOneWidget);
+        expect(find.byType(GlassSideRail), findsNothing);
+
+        await tester.tap(find.text('飞行表').last);
+        await tester.pumpAndSettle();
+        expect(tabKey.currentState!.current, 2);
+
+        // Unfold mid-session without rebuilding host state.
+        tester.view.physicalSize = const Size(840, 900);
+        await tester.pumpAndSettle();
+        expect(find.byType(GlassSideRail), findsOneWidget);
+        expect(find.byType(GlassFloatingDock), findsNothing);
+        expect(tabKey.currentState!.current, 2);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'unfolded iPhone Duo sub-page shows GlassSubPageBackRail and pops on thumb back tap',
+      (tester) async {
+        await tester.binding.setSurfaceSize(const Size(840, 900));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              serverClockProvider.overrideWith((ref) => Stream.value(fixedNow)),
+              machineDetailProvider('wsl-3070ti').overrideWith((ref) async => rtxMachine),
+              ocTemplatesProvider('farm-1').overrideWith((ref) async => const []),
+              machineMessagesProvider('wsl-3070ti').overrideWith((ref) async => const []),
+              bmcSensorsProvider('wsl-3070ti').overrideWith((ref) async => const []),
+              biosSnapshotProvider('wsl-3070ti').overrideWith((ref) async => null),
+            ],
+            child: MaterialApp(
+              theme: OasisTheme.dark(),
+              home: Scaffold(
+                body: Builder(
+                  builder: (ctx) => Center(
+                    child: ElevatedButton(
+                      onPressed: () => Navigator.of(ctx).push(
+                        OasisPageRoute<void>(
+                          builder: (_) => const MachineDetailPage(machineId: 'wsl-3070ti'),
+                        ),
+                      ),
+                      child: const Text('Open Detail'),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Open Detail'));
+        await tester.pumpAndSettle();
+
+        expect(find.byType(GlassSubPageBackRail), findsOneWidget);
+        expect(find.byKey(const Key('duo_back_button')), findsOneWidget);
+        expect(find.text('返回'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+
+        await tester.tap(find.byKey(const Key('duo_back_button')));
+        await tester.pumpAndSettle();
+
+        expect(find.text('Open Detail'), findsOneWidget);
+        expect(find.byType(GlassSubPageBackRail), findsNothing);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  });
+}
+
+class _StatefulShellHost extends StatefulWidget {
+  const _StatefulShellHost({
+    super.key,
+    this.initialTab = 0,
+    this.onTabChanged,
+  });
+  final int initialTab;
+  final ValueChanged<int>? onTabChanged;
+
+  @override
+  State<_StatefulShellHost> createState() => _StatefulShellHostState();
+}
+
+class _StatefulShellHostState extends State<_StatefulShellHost> {
+  late int current = widget.initialTab;
+
+  @override
+  Widget build(BuildContext context) {
+    return OasisShell(
+      tab: current,
+      issueCount: 0,
+      onSelectTab: (i) {
+        setState(() => current = i);
+        widget.onTabChanged?.call(i);
+      },
+      onSwitchServer: () {},
+    );
+  }
 }
 
 ResponseBody _jsonResp(int status, Map<String, dynamic> body) =>

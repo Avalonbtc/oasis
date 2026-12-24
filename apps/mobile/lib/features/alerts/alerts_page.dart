@@ -5,6 +5,7 @@ import '../../api/generated/oasis_api.dart';
 import '../../core/providers.dart';
 import '../../core/push/background_monitor.dart';
 import '../../core/push/push_service.dart';
+import '../../core/responsive.dart';
 import '../../core/theme.dart';
 import '../../widgets/oasis_glass_motion.dart';
 import '../../widgets/oasis_push_banner.dart';
@@ -109,8 +110,10 @@ class _AlertsPageState extends ConsumerState<AlertsPage> {
             entries.add(a);
           }
 
-          return Column(
-            children: [
+          final bottomPad = OasisResponsive.bottomScrollPadding(context);
+          return AdaptiveWidthFrame(
+            child: Column(
+              children: [
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
                 child: OasisPanel(
@@ -220,7 +223,7 @@ class _AlertsPageState extends ConsumerState<AlertsPage> {
                         },
                         child: ListView(
                           physics: OasisMotion.scrollPhysics,
-                          padding: const EdgeInsets.only(bottom: 108),
+                          padding: EdgeInsets.only(bottom: bottomPad),
                           children: const [
                             EmptyHint(
                               '没有通知。\n点上方「服务端测试」或「通知栏测试」体验推送链路。',
@@ -236,7 +239,7 @@ class _AlertsPageState extends ConsumerState<AlertsPage> {
                         },
                         child: ListView.builder(
                           physics: OasisMotion.scrollPhysics,
-                          padding: const EdgeInsets.fromLTRB(16, 0, 16, 108),
+                          padding: EdgeInsets.fromLTRB(16, 0, 16, bottomPad),
                           itemCount: entries.length,
                           itemBuilder: (_, i) {
                             final e = entries[i];
@@ -257,6 +260,7 @@ class _AlertsPageState extends ConsumerState<AlertsPage> {
                       ),
               ),
             ],
+          ),
           );
         },
       ),

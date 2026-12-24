@@ -3,6 +3,7 @@ import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/providers.dart';
+import '../../core/responsive.dart';
 import '../../core/theme.dart';
 import '../../widgets/oasis_glass_motion.dart';
 import '../../widgets/oasis_ui.dart';
@@ -114,6 +115,7 @@ class _MachinesPageState extends ConsumerState<MachinesPage> {
           _MachineFilter.problem => problemCount,
         };
 
+    final bottomPad = OasisResponsive.bottomScrollPadding(context);
     return Builder(
       builder: (_) {
         return PopScope(
@@ -124,10 +126,9 @@ class _MachinesPageState extends ConsumerState<MachinesPage> {
           child: Scaffold(
             appBar: _selecting
                 ? AppBar(
-                    leading: IconButton(
+                    leading: OasisBackButton(
+                      onBack: _endSelection,
                       tooltip: '退出多选',
-                      onPressed: _endSelection,
-                      icon: const Icon(Icons.close),
                     ),
                     title: Text('已选 ${_selected.length} 台'),
                     actions: [
@@ -182,8 +183,9 @@ class _MachinesPageState extends ConsumerState<MachinesPage> {
                       ),
                     ],
                   ),
-            body: Column(
-              children: [
+            body: AdaptiveWidthFrame(
+              child: Column(
+                children: [
                 Padding(
                   padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
                   child: TextField(
@@ -238,7 +240,7 @@ class _MachinesPageState extends ConsumerState<MachinesPage> {
                           child: ListView.builder(
                             physics: OasisMotion.scrollPhysics,
                             scrollCacheExtent: const ScrollCacheExtent.pixels(600),
-                            padding: const EdgeInsets.only(bottom: 108),
+                            padding: EdgeInsets.only(bottom: bottomPad),
                             itemExtent: _rowExtent,
                             itemCount: rows.length,
                             itemBuilder: (_, i) {
@@ -261,6 +263,7 @@ class _MachinesPageState extends ConsumerState<MachinesPage> {
                         ),
                 ),
               ],
+            ),
             ),
           ),
         );

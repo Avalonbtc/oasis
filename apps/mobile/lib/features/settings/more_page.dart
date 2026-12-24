@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../api/generated/oasis_api.dart';
 import '../../core/providers.dart';
 import '../../core/push/background_monitor.dart';
+import '../../core/responsive.dart';
 import '../../core/theme.dart';
 import '../../widgets/oasis_glass_motion.dart';
 import '../../widgets/oasis_ui.dart';
@@ -58,10 +59,17 @@ class MorePage extends ConsumerWidget {
 
     return Scaffold(
       appBar: AppBar(title: const Text('更多')),
-      body: ListView(
-        physics: OasisMotion.scrollPhysics,
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 108),
-        children: [
+      body: AdaptiveWidthFrame(
+        maxWidth: OasisResponsive.maxReadingWidth,
+        child: ListView(
+          physics: OasisMotion.scrollPhysics,
+          padding: EdgeInsets.fromLTRB(
+            16,
+            16,
+            16,
+            OasisResponsive.bottomScrollPadding(context),
+          ),
+          children: [
           OasisPanel(
             child: Row(
               children: [
@@ -159,6 +167,7 @@ class MorePage extends ConsumerWidget {
           ]),
         ],
       ),
+      ),
     );
   }
 }
@@ -195,18 +204,18 @@ class JobsPage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final c = context.c;
     final jobsAsync = ref.watch(jobsProvider);
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('任务队列'),
-        actions: [
-          IconButton(
-            tooltip: '刷新',
-            onPressed: () => ref.invalidate(jobsProvider),
-            icon: const Icon(Icons.refresh_rounded),
-          ),
-        ],
-      ),
-      body: jobsAsync.when(
+    final refreshAction = IconButton(
+      tooltip: '刷新',
+      onPressed: () => ref.invalidate(jobsProvider),
+      icon: const Icon(Icons.refresh_rounded),
+    );
+    return OasisSubPageScaffold(
+      title: const Text('任务队列'),
+      actions: OasisResponsive.isExpanded(context) ? null : [refreshAction],
+      railActions: [refreshAction],
+      body: AdaptiveWidthFrame(
+        maxWidth: OasisResponsive.maxReadingWidth,
+        child: jobsAsync.when(
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (e, _) => EmptyHint('读取任务失败：$e'),
         data: (jobs) {
@@ -295,6 +304,7 @@ class JobsPage extends ConsumerWidget {
           );
         },
       ),
+      ),
     );
   }
 }
@@ -376,18 +386,18 @@ class WalletsPage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final c = context.c;
     final walletsAsync = ref.watch(walletsProvider);
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('钱包'),
-        actions: [
-          IconButton(
-            tooltip: '刷新',
-            onPressed: () => ref.invalidate(walletsProvider),
-            icon: const Icon(Icons.refresh_rounded),
-          ),
-        ],
-      ),
-      body: walletsAsync.when(
+    final refreshAction = IconButton(
+      tooltip: '刷新',
+      onPressed: () => ref.invalidate(walletsProvider),
+      icon: const Icon(Icons.refresh_rounded),
+    );
+    return OasisSubPageScaffold(
+      title: const Text('钱包'),
+      actions: OasisResponsive.isExpanded(context) ? null : [refreshAction],
+      railActions: [refreshAction],
+      body: AdaptiveWidthFrame(
+        maxWidth: OasisResponsive.maxReadingWidth,
+        child: walletsAsync.when(
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (e, _) => EmptyHint('读取钱包失败：$e'),
         data: (wallets) {
@@ -451,6 +461,7 @@ class WalletsPage extends ConsumerWidget {
           );
         },
       ),
+      ),
     );
   }
 }
@@ -462,18 +473,18 @@ class SchedulesPage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final c = context.c;
     final schedAsync = ref.watch(schedulesProvider);
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('日程调度'),
-        actions: [
-          IconButton(
-            tooltip: '刷新',
-            onPressed: () => ref.invalidate(schedulesProvider),
-            icon: const Icon(Icons.refresh_rounded),
-          ),
-        ],
-      ),
-      body: schedAsync.when(
+    final refreshAction = IconButton(
+      tooltip: '刷新',
+      onPressed: () => ref.invalidate(schedulesProvider),
+      icon: const Icon(Icons.refresh_rounded),
+    );
+    return OasisSubPageScaffold(
+      title: const Text('日程调度'),
+      actions: OasisResponsive.isExpanded(context) ? null : [refreshAction],
+      railActions: [refreshAction],
+      body: AdaptiveWidthFrame(
+        maxWidth: OasisResponsive.maxReadingWidth,
+        child: schedAsync.when(
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (e, _) => EmptyHint('读取日程失败：$e'),
         data: (list) {
@@ -566,6 +577,7 @@ class SchedulesPage extends ConsumerWidget {
           );
         },
       ),
+      ),
     );
   }
 }
@@ -578,9 +590,11 @@ class OcTemplatesPage extends ConsumerWidget {
     final c = context.c;
     final farmId = ref.watch(selectedFarmIdProvider);
     final tplAsync = ref.watch(ocTemplatesProvider(farmId));
-    return Scaffold(
-      appBar: AppBar(title: const Text('超频模板')),
-      body: tplAsync.when(
+    return OasisSubPageScaffold(
+      title: const Text('超频模板'),
+      body: AdaptiveWidthFrame(
+        maxWidth: OasisResponsive.maxReadingWidth,
+        child: tplAsync.when(
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (e, _) => EmptyHint('读取超频模板失败：$e'),
         data: (list) {
@@ -619,6 +633,7 @@ class OcTemplatesPage extends ConsumerWidget {
           );
         },
       ),
+      ),
     );
   }
 }
@@ -630,9 +645,11 @@ class DevicesPage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final c = context.c;
     final devAsync = ref.watch(devicesProvider);
-    return Scaffold(
-      appBar: AppBar(title: const Text('已登录设备会话')),
-      body: devAsync.when(
+    return OasisSubPageScaffold(
+      title: const Text('已登录设备会话'),
+      body: AdaptiveWidthFrame(
+        maxWidth: OasisResponsive.maxReadingWidth,
+        child: devAsync.when(
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (e, _) => EmptyHint('读取设备列表失败：$e'),
         data: (list) {
@@ -698,6 +715,7 @@ class DevicesPage extends ConsumerWidget {
             },
           );
         },
+      ),
       ),
     );
   }
@@ -827,17 +845,16 @@ class _AlertRulesPageState extends ConsumerState<AlertRulesPage> {
   @override
   Widget build(BuildContext context) {
     final ruleAsync = ref.watch(alertRuleProvider);
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('告警规则'),
-        actions: [
-          TextButton(
-            onPressed: _draft == null || _saving ? null : _save,
-            child: const Text('保存', style: TextStyle(fontWeight: FontWeight.w700)),
-          ),
-        ],
-      ),
-      body: ruleAsync.when(
+    final saveBtn = TextButton(
+      onPressed: _draft == null || _saving ? null : _save,
+      child: const Text('保存', style: TextStyle(fontWeight: FontWeight.w700)),
+    );
+    return OasisSubPageScaffold(
+      title: const Text('告警规则'),
+      actions: [saveBtn],
+      body: AdaptiveWidthFrame(
+        maxWidth: OasisResponsive.maxReadingWidth,
+        child: ruleAsync.when(
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (e, _) => EmptyHint('读取告警规则失败：$e'),
         data: (rule) {
@@ -957,6 +974,7 @@ class _AlertRulesPageState extends ConsumerState<AlertRulesPage> {
             ],
           );
         },
+      ),
       ),
     );
   }

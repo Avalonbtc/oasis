@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'core/providers.dart';
 import 'core/push/background_monitor.dart';
 import 'core/push/push_service.dart';
+import 'core/responsive.dart';
 import 'core/theme.dart';
 import 'features/alerts/alerts_page.dart';
 import 'features/control/flights_page.dart';
@@ -213,8 +214,11 @@ class _OasisHomeHost extends ConsumerWidget {
   }
 }
 
-/// V1 5-tab console shell wrapped in 120fps Liquid Glass Dock & SmoothTabStack.
-class OasisShell extends StatelessWidget {
+/// V1 5-tab console shell wrapped in 120fps Liquid Glass adaptive navigation:
+/// - Compact (phone / iPhone Duo folded): floating bottom [GlassFloatingDock].
+/// - Expanded (iPhone Duo unfolded / landscape / split view): vertical [GlassSideRail].
+/// Holds a persistent [GlobalKey] on [SmoothTabStack] so fold/unfold transitions preserve state.
+class OasisShell extends StatefulWidget {
   const OasisShell({
     super.key,
     required this.tab,
@@ -229,55 +233,98 @@ class OasisShell extends StatelessWidget {
   final VoidCallback onSwitchServer;
 
   @override
+  State<OasisShell> createState() => _OasisShellState();
+}
+
+class _OasisShellState extends State<OasisShell> {
+  final GlobalKey _tabStackKey = GlobalKey();
+
+  @override
   Widget build(BuildContext context) {
+    final c = context.c;
+    final expanded = OasisResponsive.isExpanded(context);
+    final extended = OasisResponsive.isExtendedSidebar(context);
+
+    final navItems = <GlassDockItem>[
+      const (
+        icon: Icons.grid_view_outlined,
+        activeIcon: Icons.grid_view_rounded,
+        label: '总览',
+        badgeCount: 0,
+      ),
+      const (
+        icon: Icons.dns_outlined,
+        activeIcon: Icons.dns,
+        label: '矿机',
+        badgeCount: 0,
+      ),
+      const (
+        icon: Icons.rocket_launch_outlined,
+        activeIcon: Icons.rocket_launch,
+        label: '飞行表',
+        badgeCount: 0,
+      ),
+      (
+        icon: Icons.notifications_none_rounded,
+        activeIcon: Icons.notifications_rounded,
+        label: '通知',
+        badgeCount: widget.issueCount,
+      ),
+      const (
+        icon: Icons.more_horiz,
+        activeIcon: Icons.more_horiz_rounded,
+        label: '更多',
+        badgeCount: 0,
+      ),
+    ];
+
+    final tabStack = SmoothTabStack(
+      key: _tabStackKey,
+      index: widget.tab,
+      children: [
+        OverviewPage(onOpenTab: widget.onSelectTab),
+        const MachinesPage(),
+        const FlightsPage(),
+        const AlertsPage(),
+        MorePage(onSwitchServer: widget.onSwitchServer),
+      ],
+    );
+
+    if (expanded) {
+      return OasisDepthBackdrop(
+        child: Scaffold(
+          extendBody: false,
+          backgroundColor: c.bg,
+          body: Row(
+            children: [
+              GlassSideRail(
+                currentIndex: widget.tab,
+                onTap: widget.onSelectTab,
+                items: navItems,
+                extended: extended,
+              ),
+              Expanded(
+                child: SafeArea(
+                  left: false,
+                  top: false,
+                  bottom: false,
+                  child: tabStack,
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
     return OasisDepthBackdrop(
       child: Scaffold(
         extendBody: true,
-        body: SmoothTabStack(
-          index: tab,
-          children: [
-            OverviewPage(onOpenTab: onSelectTab),
-            const MachinesPage(),
-            const FlightsPage(),
-            const AlertsPage(),
-            MorePage(onSwitchServer: onSwitchServer),
-          ],
-        ),
+        body: tabStack,
         bottomNavigationBar: GlassFloatingDock(
-          currentIndex: tab,
-          onTap: onSelectTab,
-          items: [
-            const (
-              icon: Icons.grid_view_outlined,
-              activeIcon: Icons.grid_view_rounded,
-              label: '总览',
-              badgeCount: 0,
-            ),
-            const (
-              icon: Icons.dns_outlined,
-              activeIcon: Icons.dns,
-              label: '矿机',
-              badgeCount: 0,
-            ),
-            const (
-              icon: Icons.rocket_launch_outlined,
-              activeIcon: Icons.rocket_launch,
-              label: '飞行表',
-              badgeCount: 0,
-            ),
-            (
-              icon: Icons.notifications_none_rounded,
-              activeIcon: Icons.notifications_rounded,
-              label: '通知',
-              badgeCount: issueCount,
-            ),
-            const (
-              icon: Icons.more_horiz,
-              activeIcon: Icons.more_horiz_rounded,
-              label: '更多',
-              badgeCount: 0,
-            ),
-          ],
+          currentIndex: widget.tab,
+          onTap: widget.onSelectTab,
+          items: navItems,
         ),
       ),
     );

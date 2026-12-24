@@ -6,6 +6,7 @@ import 'package:web_socket_channel/web_socket_channel.dart';
 import 'package:xterm/xterm.dart';
 
 import '../../core/theme.dart';
+import '../../widgets/oasis_glass_motion.dart';
 
 /// Interactive xterm.dart terminal with a mobile shortcut toolbar (ESC/TAB/CTRL/arrows).
 class TerminalPage extends StatefulWidget {
@@ -71,9 +72,9 @@ class _TerminalPageState extends State<TerminalPage> {
   @override
   Widget build(BuildContext context) {
     final c = context.c;
-    return Scaffold(
+    return OasisSubPageScaffold(
       backgroundColor: c.bg,
-      appBar: AppBar(title: const Text('交互终端')),
+      title: const Text('交互终端'),
       body: Column(
         children: [
           Expanded(child: TerminalView(_terminal, autofocus: true)),

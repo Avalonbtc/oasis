@@ -1,9 +1,11 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/physics.dart';
 import 'package:flutter/services.dart';
 
+import '../core/responsive.dart';
 import '../core/theme.dart';
 
 class OasisPushPayload {
@@ -210,7 +212,7 @@ class _OasisPushBannerState extends State<_OasisPushBannerOverlay>
     final c = context.c;
     final p = widget.payload;
     final (label, fg, bg, icon) = _meta(c);
-    final topInset = MediaQuery.paddingOf(context).top;
+    final viewPad = MediaQuery.paddingOf(context);
     final rm = MediaQuery.disableAnimationsOf(context);
     final hasRoute = p.route.isNotEmpty && widget.onTap != null;
 
@@ -343,13 +345,15 @@ class _OasisPushBannerState extends State<_OasisPushBannerOverlay>
     );
 
     return Positioned(
-      top: topInset + 8,
-      left: 12,
-      right: 12,
+      top: viewPad.top + 8,
+      left: math.max(12, viewPad.left + 8),
+      right: math.max(12, viewPad.right + 8),
       child: Align(
         alignment: Alignment.topCenter,
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 460),
+          constraints: const BoxConstraints(
+            maxWidth: OasisResponsive.maxSheetWidth,
+          ),
           child: rm
               ? FadeTransition(opacity: _fade, child: draggable)
               : SlideTransition(
