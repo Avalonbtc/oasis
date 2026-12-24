@@ -1,0 +1,963 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../api/generated/oasis_api.dart';
+import '../../core/providers.dart';
+import '../../core/push/background_monitor.dart';
+import '../../core/theme.dart';
+import '../../widgets/oasis_glass_motion.dart';
+import '../../widgets/oasis_ui.dart';
+import '../fleet/batch_sheet.dart';
+
+class MorePage extends ConsumerWidget {
+  const MorePage({super.key, required this.onSwitchServer});
+  final VoidCallback onSwitchServer;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final c = context.c;
+    final server = ref.watch(activeServerProvider);
+    final themeMode = ref.watch(themeModeProvider);
+
+    Widget item(
+      IconData icon,
+      String label,
+      VoidCallback onTap, {
+      String? note,
+      Color? color,
+    }) =>
+        ListTile(
+          leading: DecoratedBox(
+            decoration: BoxDecoration(
+              color: c.surface2,
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: SizedBox.square(
+              dimension: 32,
+              child: Icon(icon, size: 18, color: color ?? c.rate),
+            ),
+          ),
+          title: Text(label, style: TextStyle(color: color)),
+          trailing: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (note != null)
+                Text(note, style: TextStyle(fontSize: 12, color: c.muted)),
+              Icon(Icons.chevron_right, color: c.faint),
+            ],
+          ),
+          onTap: onTap,
+        );
+
+    Widget group(List<Widget> children) => OasisPanel(
+          padding: EdgeInsets.zero,
+          child: Column(children: children),
+        );
+
+    void push(Widget page) => pushOasisPage(context, page);
+
+    return Scaffold(
+      appBar: AppBar(title: const Text('更多')),
+      body: ListView(
+        physics: OasisMotion.scrollPhysics,
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 108),
+        children: [
+          OasisPanel(
+            child: Row(
+              children: [
+                const OasisBrandMark(size: 38),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        server?.name ?? 'Oasis 主控',
+                        style: const TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        server?.baseUrl ?? '未连接',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: OasisTheme.monoStyle
+                            .copyWith(fontSize: 12, color: c.muted),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SectionLabel('矿场'),
+          group([
+            item(Icons.task_alt_rounded, '任务队列', () => push(const JobsPage())),
+            const Divider(height: 1),
+            item(Icons.schedule_rounded, '日程调度',
+                () => push(const SchedulesPage())),
+            const Divider(height: 1),
+            item(Icons.account_balance_wallet_outlined, '钱包',
+                () => push(const WalletsPage())),
+            const Divider(height: 1),
+            item(Icons.speed_rounded, '超频模板',
+                () => push(const OcTemplatesPage())),
+            const Divider(height: 1),
+            item(Icons.playlist_add_rounded, '切换矿场 / Ubuntu 接入',
+                () => showFarmEnrollSheet(context, ref)),
+          ]),
+          const SectionLabel('设置'),
+          group([
+            item(Icons.notifications_outlined, '告警规则与静默时段',
+                () => push(const AlertRulesPage())),
+            if (OasisBackgroundMonitor.supported) ...[
+              const Divider(height: 1),
+              const _BackgroundMonitorTile(),
+            ],
+            const Divider(height: 1),
+            item(Icons.devices_outlined, '已登录设备会话',
+                () => push(const DevicesPage())),
+            const Divider(height: 1),
+            item(
+              Icons.brightness_6_outlined,
+              '外观主题',
+              () {
+                final next = themeMode == ThemeMode.dark
+                    ? ThemeMode.light
+                    : ThemeMode.dark;
+                ref.read(themeModeProvider.notifier).setMode(next);
+              },
+              note: themeMode == ThemeMode.dark ? '深色' : '浅色',
+            ),
+            const Divider(height: 1),
+            item(Icons.swap_horiz_rounded, '切换服务器', onSwitchServer),
+          ]),
+          const SectionLabel('账户'),
+          group([
+            item(
+              Icons.logout_rounded,
+              '退出登录',
+              () async {
+                final ok = await showOasisConfirm(
+                  context,
+                  '退出登录？',
+                  '退出后将清除本机保存的会话令牌，需要重新登录。',
+                  action: '退出',
+                  danger: true,
+                );
+                if (!ok || server == null) return;
+                try {
+                  await ref.read(oasisApiProvider)?.deviceLogout();
+                } catch (_) {}
+                await OasisBackgroundMonitor.stop();
+                await ref
+                    .read(serverListProvider.notifier)
+                    .clearTokens(server.id);
+                onSwitchServer();
+              },
+              color: c.badText,
+            ),
+          ]),
+        ],
+      ),
+    );
+  }
+}
+
+(String, Color, Color) _jobStatusLook(OasisColors c, String s) => switch (s) {
+      'succeeded' => ('成功', c.okText, c.okBg),
+      'queued' => ('排队', c.text2, c.greyBg),
+      'running' => ('执行中', c.rate, c.accent.withValues(alpha: 0.14)),
+      'cancelled' => ('已取消', c.text2, c.greyBg),
+      'unknown' => ('结果不明', c.blueText, c.blueBg),
+      'failed' => ('失败', c.badText, c.badBg),
+      'reconciling' => ('对账中', c.blueText, c.blueBg),
+      'blocked' => ('被阻止', c.badText, c.badBg),
+      _ => (s, c.text2, c.greyBg),
+    };
+
+const _jobKinds = {
+  'apply': '应用飞行表',
+  'miner': '矿工操作',
+  'power': '电源操作',
+  'command': '执行命令',
+  'bootstrap': '部署运行层',
+  'bios_read': '读取 BIOS',
+  'bios_write': '写入 BIOS',
+  'gpu_oc': '应用超频',
+  'gpu_oc_reset': '恢复默认频率',
+  'adopt': '接管矿工',
+};
+
+class JobsPage extends ConsumerWidget {
+  const JobsPage({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final c = context.c;
+    final jobsAsync = ref.watch(jobsProvider);
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('任务队列'),
+        actions: [
+          IconButton(
+            tooltip: '刷新',
+            onPressed: () => ref.invalidate(jobsProvider),
+            icon: const Icon(Icons.refresh_rounded),
+          ),
+        ],
+      ),
+      body: jobsAsync.when(
+        loading: () => const Center(child: CircularProgressIndicator()),
+        error: (e, _) => EmptyHint('读取任务失败：$e'),
+        data: (jobs) {
+          if (jobs.isEmpty) return const EmptyHint('还没有任务');
+          return RefreshIndicator(
+            onRefresh: () async {
+              ref.invalidate(jobsProvider);
+              await ref.read(jobsProvider.future);
+            },
+            child: ListView.separated(
+              padding: const EdgeInsets.all(16),
+              itemCount: jobs.length,
+              separatorBuilder: (_, __) => const SizedBox(height: 10),
+              itemBuilder: (_, i) {
+                final job = jobs[i];
+                final (label, fg, bg) = _jobStatusLook(c, job.status);
+                final active =
+                    job.status == 'queued' || job.status == 'running';
+                return OasisPanel(
+                  onTap: () => showOasisBottomSheet<void>(
+                    context: context,
+                    isScrollControlled: true,
+                    builder: (_) => _JobDetailSheet(jobId: job.id),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              _jobKinds[job.kind] ?? job.kind,
+                              style:
+                                  const TextStyle(fontWeight: FontWeight.w600),
+                            ),
+                          ),
+                          StatusTag(label, fg: fg, bg: bg),
+                        ],
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        '${job.actorName} · ${formatAgo(job.createdAt)}',
+                        style: TextStyle(fontSize: 12, color: c.muted),
+                      ),
+                      if (active) ...[
+                        const SizedBox(height: 8),
+                        LinearProgressIndicator(
+                          minHeight: 4,
+                          backgroundColor: c.divider,
+                        ),
+                        Align(
+                          alignment: Alignment.centerRight,
+                          child: TextButton(
+                            onPressed: () async {
+                              final ok = await showOasisConfirm(
+                                context,
+                                '取消任务？',
+                                '将尽量停止尚未完成的矿机操作。',
+                                action: '取消任务',
+                                danger: true,
+                              );
+                              if (!ok) return;
+                              final api = ref.read(oasisApiProvider);
+                              if (api == null) return;
+                              try {
+                                await api.cancelJob(job.id);
+                                if (!context.mounted) return;
+                                ref.invalidate(jobsProvider);
+                              } catch (e) {
+                                if (context.mounted) {
+                                  showOasisSnack(context, '取消失败：$e',
+                                      isError: true);
+                                }
+                              }
+                            },
+                            child: Text('取消',
+                                style: TextStyle(color: c.badText)),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                );
+              },
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _JobDetailSheet extends ConsumerWidget {
+  const _JobDetailSheet({required this.jobId});
+  final String jobId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final c = context.c;
+    final jobAsync = ref.watch(jobDetailProvider(jobId));
+    return GlassBottomSheetShell(
+      maxHeightFraction: 0.65,
+      child: jobAsync.when(
+        loading: () => const Center(child: CircularProgressIndicator()),
+        error: (e, _) => EmptyHint('加载失败：$e'),
+        data: (job) {
+          if (job == null) return const EmptyHint('任务不存在');
+          return ListView(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+              children: [
+                Text(
+                  _jobKinds[job.kind] ?? job.kind,
+                  style: const TextStyle(
+                      fontSize: 16, fontWeight: FontWeight.w600),
+                ),
+                const SizedBox(height: 8),
+                for (final t in job.targets)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 8),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(t.machineName,
+                                  style: const TextStyle(
+                                      fontWeight: FontWeight.w600)),
+                            ),
+                            Builder(builder: (_) {
+                              final (l, fg, bg) = _jobStatusLook(c, t.status);
+                              return StatusTag(l, fg: fg, bg: bg);
+                            }),
+                          ],
+                        ),
+                        if (t.error.isNotEmpty || t.output.isNotEmpty)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 4),
+                            child: Text(
+                              t.error.isNotEmpty ? t.error : t.output,
+                              maxLines: 8,
+                              overflow: TextOverflow.ellipsis,
+                              style: OasisTheme.monoStyle.copyWith(
+                                fontSize: 11,
+                                color: t.error.isNotEmpty
+                                    ? c.badText
+                                    : c.muted,
+                                height: 1.5,
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+              ],
+            );
+        },
+      ),
+    );
+  }
+}
+
+class WalletsPage extends ConsumerWidget {
+  const WalletsPage({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final c = context.c;
+    final walletsAsync = ref.watch(walletsProvider);
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('钱包'),
+        actions: [
+          IconButton(
+            tooltip: '刷新',
+            onPressed: () => ref.invalidate(walletsProvider),
+            icon: const Icon(Icons.refresh_rounded),
+          ),
+        ],
+      ),
+      body: walletsAsync.when(
+        loading: () => const Center(child: CircularProgressIndicator()),
+        error: (e, _) => EmptyHint('读取钱包失败：$e'),
+        data: (wallets) {
+          if (wallets.isEmpty) return const EmptyHint('还没有钱包');
+          return ListView.separated(
+            padding: const EdgeInsets.all(16),
+            itemCount: wallets.length,
+            separatorBuilder: (_, __) => const SizedBox(height: 10),
+            itemBuilder: (_, i) {
+              final w = wallets[i];
+              return OasisPanel(
+                child: Row(
+                  children: [
+                    DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: c.accent.withValues(alpha: 0.14),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: SizedBox.square(
+                        dimension: 38,
+                        child: Center(
+                          child: Text(
+                            w.coinSymbol,
+                            style: OasisTheme.monoStyle.copyWith(
+                              color: c.rate,
+                              fontWeight: FontWeight.w700,
+                              fontSize: 11,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(w.name,
+                              style:
+                                  const TextStyle(fontWeight: FontWeight.w600)),
+                          const SizedBox(height: 2),
+                          Text(
+                            w.address,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: OasisTheme.monoStyle
+                                .copyWith(fontSize: 12, color: c.muted),
+                          ),
+                          if (w.note.isNotEmpty)
+                            Text(
+                              w.note,
+                              style: TextStyle(fontSize: 12, color: c.muted),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            },
+          );
+        },
+      ),
+    );
+  }
+}
+
+class SchedulesPage extends ConsumerWidget {
+  const SchedulesPage({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final c = context.c;
+    final schedAsync = ref.watch(schedulesProvider);
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('日程调度'),
+        actions: [
+          IconButton(
+            tooltip: '刷新',
+            onPressed: () => ref.invalidate(schedulesProvider),
+            icon: const Icon(Icons.refresh_rounded),
+          ),
+        ],
+      ),
+      body: schedAsync.when(
+        loading: () => const Center(child: CircularProgressIndicator()),
+        error: (e, _) => EmptyHint('读取日程失败：$e'),
+        data: (list) {
+          if (list.isEmpty) return const EmptyHint('暂无日程任务');
+          return ListView.separated(
+            padding: const EdgeInsets.all(16),
+            itemCount: list.length,
+            separatorBuilder: (_, __) => const SizedBox(height: 10),
+            itemBuilder: (_, i) {
+              final s = list[i];
+              return OasisPanel(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(s.name,
+                              style:
+                                  const TextStyle(fontWeight: FontWeight.w600)),
+                        ),
+                        StatusTag(
+                          s.enabled ? '启用' : '暂停',
+                          fg: s.enabled ? c.okText : c.text2,
+                          bg: s.enabled ? c.okBg : c.greyBg,
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      '${s.cronExpr} · ${s.actionKind} · ${s.targetMachineIds.length} 台矿机',
+                      style: OasisTheme.monoStyle
+                          .copyWith(fontSize: 12, color: c.muted),
+                    ),
+                    const SizedBox(height: 8),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.end,
+                      children: [
+                        TextButton(
+                          onPressed: () async {
+                            final api = ref.read(oasisApiProvider);
+                            if (api == null) return;
+                            try {
+                              await api.runScheduleNow(s.id);
+                              if (context.mounted) {
+                                showOasisSnack(context, '已立即触发「${s.name}」');
+                                ref.invalidate(jobsProvider);
+                              }
+                            } catch (e) {
+                              if (context.mounted) {
+                                showOasisSnack(context, '触发失败：$e',
+                                    isError: true);
+                              }
+                            }
+                          },
+                          child: const Text('立即执行'),
+                        ),
+                        TextButton(
+                          onPressed: () async {
+                            final api = ref.read(oasisApiProvider);
+                            if (api == null) return;
+                            try {
+                              await api.updateSchedule(
+                                s.id,
+                                farmId: s.farmId,
+                                name: s.name,
+                                enabled: !s.enabled,
+                                cronExpr: s.cronExpr,
+                                actionKind: s.actionKind,
+                                action: s.action,
+                                targetMachineIds: s.targetMachineIds,
+                              );
+                              if (!context.mounted) return;
+                              ref.invalidate(schedulesProvider);
+                            } catch (e) {
+                              if (context.mounted) {
+                                showOasisSnack(context, '更新失败：$e',
+                                    isError: true);
+                              }
+                            }
+                          },
+                          child: Text(s.enabled ? '暂停' : '启用'),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              );
+            },
+          );
+        },
+      ),
+    );
+  }
+}
+
+class OcTemplatesPage extends ConsumerWidget {
+  const OcTemplatesPage({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final c = context.c;
+    final farmId = ref.watch(selectedFarmIdProvider);
+    final tplAsync = ref.watch(ocTemplatesProvider(farmId));
+    return Scaffold(
+      appBar: AppBar(title: const Text('超频模板')),
+      body: tplAsync.when(
+        loading: () => const Center(child: CircularProgressIndicator()),
+        error: (e, _) => EmptyHint('读取超频模板失败：$e'),
+        data: (list) {
+          if (list.isEmpty) return const EmptyHint('暂无超频模板');
+          return ListView.separated(
+            padding: const EdgeInsets.all(16),
+            itemCount: list.length,
+            separatorBuilder: (_, __) => const SizedBox(height: 10),
+            itemBuilder: (_, i) {
+              final t = list[i];
+              return OasisPanel(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(t.name,
+                              style:
+                                  const TextStyle(fontWeight: FontWeight.w600)),
+                        ),
+                        Text('v${t.version}',
+                            style: OasisTheme.monoStyle
+                                .copyWith(fontSize: 12, color: c.muted)),
+                      ],
+                    ),
+                    if (t.description.isNotEmpty) ...[
+                      const SizedBox(height: 4),
+                      Text(t.description,
+                          style: TextStyle(fontSize: 12, color: c.muted)),
+                    ],
+                  ],
+                ),
+              );
+            },
+          );
+        },
+      ),
+    );
+  }
+}
+
+class DevicesPage extends ConsumerWidget {
+  const DevicesPage({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final c = context.c;
+    final devAsync = ref.watch(devicesProvider);
+    return Scaffold(
+      appBar: AppBar(title: const Text('已登录设备会话')),
+      body: devAsync.when(
+        loading: () => const Center(child: CircularProgressIndicator()),
+        error: (e, _) => EmptyHint('读取设备列表失败：$e'),
+        data: (list) {
+          if (list.isEmpty) return const EmptyHint('暂无设备会话');
+          return ListView.separated(
+            padding: const EdgeInsets.all(16),
+            itemCount: list.length,
+            separatorBuilder: (_, __) => const SizedBox(height: 10),
+            itemBuilder: (_, i) {
+              final d = list[i];
+              return OasisPanel(
+                child: Row(
+                  children: [
+                    Icon(
+                      d.platform == 'ios'
+                          ? Icons.phone_iphone_rounded
+                          : Icons.phone_android_rounded,
+                      color: c.rate,
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(d.deviceName,
+                              style:
+                                  const TextStyle(fontWeight: FontWeight.w600)),
+                          Text(
+                            '${d.platform.toUpperCase()} · 最近活跃 ${formatAgo(d.lastSeenAt)}',
+                            style: TextStyle(fontSize: 12, color: c.muted),
+                          ),
+                        ],
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: () async {
+                        final ok = await showOasisConfirm(
+                          context,
+                          '撤销设备「${d.deviceName}」？',
+                          '该设备的会话令牌将立即失效。',
+                          action: '撤销',
+                          danger: true,
+                        );
+                        if (!ok) return;
+                        final api = ref.read(oasisApiProvider);
+                        if (api == null) return;
+                        try {
+                          await api.revokeDevice(d.id);
+                          if (!context.mounted) return;
+                          ref.invalidate(devicesProvider);
+                          showOasisSnack(context, '已撤销设备「${d.deviceName}」');
+                        } catch (e) {
+                          if (context.mounted) {
+                            showOasisSnack(context, '撤销失败：$e', isError: true);
+                          }
+                        }
+                      },
+                      child: Text('撤销', style: TextStyle(color: c.badText)),
+                    ),
+                  ],
+                ),
+              );
+            },
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _BackgroundMonitorTile extends StatefulWidget {
+  const _BackgroundMonitorTile();
+
+  @override
+  State<_BackgroundMonitorTile> createState() => _BackgroundMonitorTileState();
+}
+
+class _BackgroundMonitorTileState extends State<_BackgroundMonitorTile> {
+  bool? _enabled;
+  bool _batteryExempt = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    final on = await OasisBackgroundMonitor.enabled;
+    final exempt = await OasisBackgroundMonitor.isIgnoringBatteryOptimizations();
+    if (!mounted) return;
+    setState(() {
+      _enabled = on;
+      _batteryExempt = exempt;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.c;
+    final on = _enabled ?? false;
+    return Column(
+      children: [
+        SwitchListTile(
+          secondary: DecoratedBox(
+            decoration: BoxDecoration(
+              color: c.surface2,
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: SizedBox.square(
+              dimension: 32,
+              child: Icon(
+                Icons.notifications_active_outlined,
+                size: 18,
+                color: c.rate,
+              ),
+            ),
+          ),
+          title: const Text('后台常驻监控'),
+          subtitle: Text(
+            '无需 Firebase：App 切后台或划掉时每 20 秒检查新告警并弹系统通知',
+            style: TextStyle(fontSize: 12, color: c.muted, height: 1.4),
+          ),
+          value: on,
+          onChanged: _enabled == null
+              ? null
+              : (v) async {
+                  setState(() => _enabled = v);
+                  await OasisBackgroundMonitor.setEnabled(v);
+                },
+        ),
+        if (on && !_batteryExempt)
+          ListTile(
+            contentPadding: const EdgeInsets.fromLTRB(68, 0, 16, 6),
+            title: Text(
+              '允许忽略电池优化',
+              style: TextStyle(fontSize: 13.5, color: c.accent),
+            ),
+            subtitle: Text(
+              '避免系统省电时终止后台监控服务',
+              style: TextStyle(fontSize: 12, color: c.muted),
+            ),
+            onTap: () async {
+              await OasisBackgroundMonitor.requestIgnoreBatteryOptimization();
+              await _load();
+            },
+          ),
+      ],
+    );
+  }
+}
+
+class AlertRulesPage extends ConsumerStatefulWidget {
+  const AlertRulesPage({super.key});
+
+  @override
+  ConsumerState<AlertRulesPage> createState() => _AlertRulesPageState();
+}
+
+class _AlertRulesPageState extends ConsumerState<AlertRulesPage> {
+  AlertRuleModel? _draft;
+  final _quietStartCtrl = TextEditingController();
+  final _quietEndCtrl = TextEditingController();
+  bool _quietInit = false;
+  bool _saving = false;
+
+  @override
+  void dispose() {
+    _quietStartCtrl.dispose();
+    _quietEndCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    final d = _draft;
+    if (d == null) return;
+    final payload = d.copyWith(
+      quietHoursStart: _quietStartCtrl.text.trim(),
+      quietHoursEnd: _quietEndCtrl.text.trim(),
+    );
+    setState(() => _saving = true);
+    try {
+      await ref.read(alertRuleProvider.notifier).save(payload);
+      if (mounted) showOasisSnack(context, '告警规则已保存');
+    } catch (e) {
+      if (mounted) showOasisSnack(context, '保存失败：$e', isError: true);
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final ruleAsync = ref.watch(alertRuleProvider);
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('告警规则'),
+        actions: [
+          TextButton(
+            onPressed: _draft == null || _saving ? null : _save,
+            child: const Text('保存', style: TextStyle(fontWeight: FontWeight.w700)),
+          ),
+        ],
+      ),
+      body: ruleAsync.when(
+        loading: () => const Center(child: CircularProgressIndicator()),
+        error: (e, _) => EmptyHint('读取告警规则失败：$e'),
+        data: (rule) {
+          if (rule == null) return const EmptyHint('暂无告警规则');
+          _draft ??= rule;
+          if (!_quietInit) {
+            _quietInit = true;
+            _quietStartCtrl.text = rule.quietHoursStart;
+            _quietEndCtrl.text = rule.quietHoursEnd;
+          }
+          final d = _draft!;
+          return ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              OasisPanel(
+                child: Column(
+                  children: [
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('启用告警推送'),
+                      value: d.enabled,
+                      onChanged: (v) =>
+                          setState(() => _draft = d.copyWith(enabled: v)),
+                    ),
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('矿工故障告警'),
+                      value: d.minerFaultEnabled,
+                      onChanged: (v) => setState(
+                          () => _draft = d.copyWith(minerFaultEnabled: v)),
+                    ),
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('恢复上线通知'),
+                      value: d.notifyOnlineRecover,
+                      onChanged: (v) => setState(
+                          () => _draft = d.copyWith(notifyOnlineRecover: v)),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 12),
+              OasisPanel(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('离线触发阈值：${d.machineOfflineSec} 秒'),
+                    Slider(
+                      value: d.machineOfflineSec.toDouble().clamp(5, 300),
+                      min: 5,
+                      max: 300,
+                      divisions: 59,
+                      onChanged: (v) => setState(() =>
+                          _draft = d.copyWith(machineOfflineSec: v.round())),
+                    ),
+                    const SizedBox(height: 8),
+                    Text('GPU 温度告警阈值：${d.gpuTempLimitC}°C'),
+                    Slider(
+                      value: d.gpuTempLimitC.toDouble().clamp(50, 100),
+                      min: 50,
+                      max: 100,
+                      divisions: 50,
+                      onChanged: (v) => setState(
+                          () => _draft = d.copyWith(gpuTempLimitC: v.round())),
+                    ),
+                    const SizedBox(height: 8),
+                    Text('告警冷却时间：${d.cooldownSec} 秒'),
+                    Slider(
+                      value: d.cooldownSec.toDouble().clamp(30, 1800),
+                      min: 30,
+                      max: 1800,
+                      divisions: 59,
+                      onChanged: (v) => setState(
+                          () => _draft = d.copyWith(cooldownSec: v.round())),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 12),
+              OasisPanel(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      '静默时段（可选，HH:MM）',
+                      style: TextStyle(fontWeight: FontWeight.w600),
+                    ),
+                    const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: _quietStartCtrl,
+                            style: OasisTheme.monoStyle,
+                            decoration: const InputDecoration(
+                              labelText: '开始',
+                              hintText: '23:00',
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: TextField(
+                            controller: _quietEndCtrl,
+                            style: OasisTheme.monoStyle,
+                            decoration: const InputDecoration(
+                              labelText: '结束',
+                              hintText: '08:00',
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}

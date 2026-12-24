@@ -1,0 +1,1018 @@
+/* Native HiveOS Farm KPI Cards (Screenshot 1) */
+.hive-summary-strip {
+  background: transparent;
+  padding: 20px 0 10px;
+}
+
+.hive-summary-inner {
+  width: 100%;
+  max-width: 1560px;
+  margin: 0 auto;
+  padding: 0 28px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.hive-stat {
+  flex: 1 1 138px;
+  min-width: 118px;
+  max-width: 185px;
+  padding: 12px 14px 11px;
+  border-radius: 4px;
+  border: none;
+  background: var(--bg-surface);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.hive-stat-top {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 20px;
+  font-weight: 400;
+  line-height: 1.15;
+  color: #cfd6df;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.hive-stat-top.green {
+  color: var(--accent);
+}
+
+.hive-stat-top .sub {
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.hive-stat-top .sub.bad {
+  color: var(--danger);
+}
+
+.hive-stat-label {
+  font-size: 11.5px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.kpi-label {
+  color: var(--text-muted);
+  font-size: 11.5px;
+  font-weight: 500;
+  margin-bottom: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.kpi-value {
+  font-size: 20px;
+  font-weight: 500;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 10px;
+  align-items: center;
+}
+
+.toolbar-spacer {
+  flex: 1;
+}
+
+/* Native HiveOS Floating Workers Toolbar (Screenshot 1) */
+.workers-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 10px 0 12px;
+}
+
+.workers-toolbar-left {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
+}
+
+.workers-toolbar-right {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.hive-filter-btn {
+  border: none;
+  background: transparent;
+  padding: 2px 0;
+  color: #7c8694;
+  font-size: 13px;
+  font-weight: 400;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: color 0.1s ease;
+}
+
+.hive-filter-btn:hover {
+  color: #cfd6df;
+}
+
+.hive-filter-btn.active {
+  color: #ffffff;
+  font-weight: 500;
+}
+
+.hive-filter-drawer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+  padding: 10px 12px;
+  background: var(--bg-surface);
+  border-radius: 3px;
+}
+
+.hive-sort-select {
+  height: 28px;
+  padding: 0 24px 0 10px;
+  border-radius: 3px;
+  border: 1px solid #3f4754;
+  background: transparent;
+  color: #d7dde6;
+  font-size: 12px;
+  cursor: pointer;
+  outline: none;
+}
+
+.hive-sort-select option {
+  background: var(--bg-surface);
+  color: var(--text-primary);
+}
+
+.view-seg {
+  display: inline-flex;
+  gap: 3px;
+}
+
+.view-seg button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border: none;
+  border-radius: 2px;
+  background: #2a3039;
+  color: #b9c2ce;
+  cursor: pointer;
+  transition: background 0.1s ease, color 0.1s ease;
+}
+
+.view-seg button:hover {
+  background: #353d49;
+  color: #ffffff;
+}
+
+.view-seg button.active {
+  background: var(--blue);
+  color: #ffffff;
+}
+
+.hive-batch-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  margin-bottom: 8px;
+  background: #252b34;
+  border-radius: 3px;
+  border-left: 3px solid var(--blue);
+}
+
+.hive-batch-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 12px;
+}
+
+.hive-batch-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+/* Native HiveOS Flat Worker Row Strips (Screenshot 1) */
+.worker-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.worker-strip {
+  display: grid;
+  grid-template-columns: 22px 22px minmax(160px, 1.2fr) 26px 78px minmax(130px, 1fr) minmax(180px, 2.1fr) 62px 74px 58px;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  background: var(--bg-surface);
+  border-radius: 3px;
+  cursor: pointer;
+  transition: background 0.1s ease;
+}
+
+.worker-strip.comfort {
+  padding: 13px 14px;
+}
+
+.worker-strip:hover {
+  background: var(--bg-elevated);
+}
+
+.worker-strip.offline .ws-name {
+  color: #a9b2be;
+}
+
+.ws-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 12.5px;
+  color: #d7dde6;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ws-meta {
+  font-size: 11px;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.ws-vendor {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.ws-vendor.nvidia {
+  color: var(--accent);
+}
+
+.ws-vendor.amd {
+  color: var(--danger);
+}
+
+.ws-vendor.cpu {
+  color: #60a5fa;
+}
+
+.bmc-dot {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 5px;
+  height: 15px;
+  border-radius: 2px;
+  font-size: 9.5px;
+  font-family: var(--font-mono);
+  font-weight: 600;
+  background: var(--cyan-soft);
+  color: var(--cyan);
+}
+
+.bmc-dot.off {
+  background: rgba(124, 134, 148, 0.16);
+  color: var(--text-muted);
+}
+
+.row-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  justify-content: flex-end;
+}
+
+/* Inline GPU/CPU heat pills inside Worker Strips */
+.gpu-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  align-items: center;
+}
+
+.gpu-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 5px;
+  border-radius: 2px;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 11px;
+  white-space: nowrap;
+  background: #1b1f25;
+}
+
+.gpu-pill.ok .gp-temp {
+  color: var(--accent);
+}
+
+.gpu-pill.warn .gp-temp {
+  color: var(--warn);
+}
+
+.gpu-pill.crit .gp-temp {
+  color: var(--danger);
+}
+
+.gpu-pill .gp-id {
+  color: #65707d;
+  font-size: 10px;
+}
+
+.gpu-pill .gp-temp {
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.gpu-pill .gp-fan {
+  color: var(--blue-bolt);
+}
+
+.gpu-pill .gp-pwr {
+  color: var(--text-muted);
+}
+
+.star-btn {
+  border: none;
+  background: transparent;
+  padding: 0;
+  color: #6b7480;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+}
+
+.star-btn:hover,
+.star-btn.active {
+  color: var(--warn);
+}
+
+.chip-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 5px;
+  border-radius: 2px;
+  font-size: 10.5px;
+  font-family: var(--font-mono);
+  font-weight: 600;
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.chip-badge.cpu {
+  background: var(--blue-soft);
+  color: #60a5fa;
+}
+
+.chip-badge.gpu {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.chip-badge.coin {
+  background: var(--warn-soft);
+  color: var(--warn);
+  gap: 5px;
+  padding: 2px 6px 2px 3px;
+}
+
+.chip-badge.ctrl {
+  background: var(--cyan-soft);
+  color: var(--cyan);
+}
+
+.cpu-cell {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.cpu-bar {
+  width: 44px;
+  height: 4px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+.cpu-bar-fill {
+  height: 100%;
+  background: var(--accent);
+}
+
+.cpu-bar-fill.blue {
+  background: var(--blue-bolt);
+}
+
+.cpu-bar-fill.warn {
+  background: var(--warn);
+}
+
+.cpu-bar-fill.crit {
+  background: var(--danger);
+}
+
+.fleet-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+  gap: 10px;
+}
+
+.rig-card {
+  border: none;
+  border-radius: 4px;
+  background: var(--bg-surface);
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  cursor: pointer;
+  transition: background 0.1s ease;
+}
+
+.rig-card:hover {
+  background: var(--bg-elevated);
+}
+
+.rig-card.offline {
+  opacity: 0.78;
+}
+
+.rig-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.workers-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 10px;
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+/* Native HiveOS Worker Detail Layout (Screenshot 2) */
+.wk-ident {
+  padding: 14px 0 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.wk-ident-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.wk-ident-title h1 {
+  margin: 0;
+  font-size: 19px;
+  font-weight: 500;
+  color: #e6ebf1;
+  letter-spacing: -0.01em;
+}
+
+.wk-ident-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 11.5px;
+  color: #8b95a5;
+}
+
+.wk-ident-left,
+.wk-ident-right {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+.wk-ident-right .hw-green {
+  color: var(--accent);
+  font-family: var(--font-mono);
+}
+
+.wk-gpu-head {
+  display: grid;
+  grid-template-columns: 74px minmax(200px, 2.2fr) 92px 54px 74px 58px 54px 52px 72px 48px;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 14px;
+  font-size: 10.5px;
+  color: #7c8694;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.wk-gpu-head .num {
+  text-align: right;
+}
+
+.wk-gpu-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.wk-gpu-row {
+  display: grid;
+  grid-template-columns: 74px minmax(200px, 2.2fr) 92px 54px 74px 58px 54px 52px 72px 48px;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 14px;
+  background: var(--bg-surface);
+  border-radius: 2px;
+  font-size: 12.5px;
+  transition: background 0.1s ease;
+}
+
+.wk-gpu-row:hover {
+  background: var(--bg-elevated);
+}
+
+.wk-gpu-oc-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  height: 24px;
+  min-width: 26px;
+  padding: 0 5px;
+  border: none;
+  border-radius: 3px;
+  background: transparent;
+  color: #9aa4b2;
+  font-size: 11px;
+  cursor: pointer;
+  transition: background 0.1s ease, color 0.1s ease;
+}
+
+.wk-gpu-oc-btn:hover {
+  background: rgba(37, 131, 229, 0.18);
+  color: #ffffff;
+}
+
+.wk-gpu-oc-btn.active {
+  color: var(--accent);
+}
+
+.wk-top-miner-box {
+  background: #181c22;
+  border-radius: 3px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  margin-top: 2px;
+}
+
+.wk-top-miner-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 10px;
+  background: #2b313b;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #e6ebf1;
+}
+
+.wk-top-miner-body {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 4px 10px;
+  background: #14171c;
+  font-size: 11.5px;
+  color: #cfd6df;
+}
+
+.wk-gpu-id {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.wk-gpu-id strong {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: #d7dde6;
+}
+
+.wk-gpu-id span {
+  font-size: 10.5px;
+  color: #6b7480;
+  font-family: var(--font-mono);
+}
+
+.wk-gpu-model {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.wk-gpu-model-top {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.wk-gpu-model-top .nv {
+  color: var(--accent);
+  font-weight: 500;
+}
+
+.wk-gpu-model-top .amd {
+  color: var(--danger);
+  font-weight: 500;
+}
+
+.wk-gpu-model-top .cpu {
+  color: #60a5fa;
+  font-weight: 500;
+}
+
+.wk-gpu-model-sub {
+  font-size: 11px;
+  color: #6b7480;
+  font-family: var(--font-mono);
+}
+
+.wk-gpu-num {
+  text-align: right;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+  color: #cfd6df;
+  white-space: nowrap;
+}
+
+.wk-gpu-num.ok {
+  color: var(--accent);
+}
+
+.wk-gpu-num.warn {
+  color: var(--warn);
+}
+
+.wk-gpu-num.crit {
+  color: var(--danger);
+}
+
+.wk-gpu-num.fan {
+  color: var(--blue-bolt);
+}
+
+.wk-gpu-num.hash {
+  color: var(--accent);
+}
+
+.wk-miner-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 14px;
+  margin-bottom: 14px;
+  background: var(--bg-surface);
+  border-radius: 3px;
+}
+
+.wk-bottom-cards {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 22px;
+}
+
+.wk-info-card {
+  flex: 0 1 168px;
+  min-width: 132px;
+  padding: 11px 14px;
+  background: var(--bg-surface);
+  border-radius: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.wk-info-card .val {
+  font-size: 15px;
+  font-weight: 500;
+  color: #e6ebf1;
+  font-variant-numeric: tabular-nums;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.wk-info-card .val.green {
+  color: var(--accent);
+}
+
+.wk-info-card .lbl {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+/* Borderless 2-column System Spec list directly on #1b1f25 (Screenshot 2) */
+.wk-specs-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 48px;
+  margin-top: 20px;
+  max-width: 1100px;
+}
+
+.wk-spec-row {
+  display: flex;
+  align-items: baseline;
+  gap: 14px;
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.wk-spec-row .k {
+  color: #7c8694;
+  min-width: 64px;
+  white-space: nowrap;
+}
+
+.wk-spec-row .v {
+  color: #d7dde6;
+  font-family: var(--font-mono);
+  word-break: break-all;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.wk-recent-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.msg-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 8px;
+  border-radius: 2px;
+  background: #171a20;
+  color: var(--accent);
+  font-size: 11.5px;
+}
+
+.msg-chip.error {
+  background: #171a20;
+  color: #e04f4f;
+}
+
+.msg-chip.warning {
+  background: #171a20;
+  color: #d9a036;
+}
+
+.msg-chip .mc-age {
+  color: #6b7480;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+}
+
+.msg-chip button {
+  border: none;
+  background: transparent;
+  color: #8b95a5;
+  cursor: pointer;
+  padding: 0 1px;
+  display: inline-flex;
+  align-items: center;
+}
+
+.msg-chip button:hover {
+  color: #ffffff;
+}
+
+.wk-overview-charts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.msg-feed {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.msg-feed-item {
+  padding: 8px 12px;
+  border-radius: 3px;
+  background: var(--bg-surface);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.msg-feed-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.msg-feed-item.error {
+  border-left: 3px solid var(--danger);
+}
+
+.msg-feed-item.warning {
+  border-left: 3px solid var(--warn);
+}
+
+.msg-feed-item.success {
+  border-left: 3px solid var(--accent);
+}
+
+.msg-feed-item.info {
+  border-left: 3px solid #566070;
+}
+
+/* Flight Sheet 4-Step Composer, BMC, BIOS, Multi-Terminal */
+.flight-composer {
+  background: var(--bg-surface);
+  border-radius: 4px;
+  padding: 14px;
+  margin-bottom: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.flight-stage {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr);
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 3px;
+  background: var(--bg-input);
+}
+
+.stage-num {
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.flight-stage-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  align-items: start;
+}
+
+.stage-link-btn {
+  border: none;
+  background: transparent;
+  padding: 2px 0;
+  color: var(--accent);
+  font-size: 11.5px;
+  cursor: pointer;
+  text-align: left;
+}
+
+.stage-link-btn:hover {
+  text-decoration: underline;
+}
+
+.bmc-connect-card {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  border-radius: 3px;
+  border-left: 3px solid var(--cyan);
+  background: var(--bg-surface);
+  margin-bottom: 12px;
+}
+
+.bios-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.terminal-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(460px, 1fr));
+  gap: 12px;
+}
+
+@media (max-width: 1020px) {
+  .worker-strip {
+    grid-template-columns: 22px 22px minmax(120px, 1fr) 24px 66px 1fr 54px;
+  }
+  .wk-hide-md {
+    display: none;
+  }
+  .wk-gpu-head,
+  .wk-gpu-row {
+    grid-template-columns: 62px minmax(140px, 1fr) 52px 52px 52px 44px;
+  }
+  .wk-overview-charts,
+  .wk-specs-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 780px) {
+  .hive-summary-inner {
+    padding: 0 14px;
+  }
+  .flight-stage-grid,
+  .terminal-grid {
+    grid-template-columns: 1fr;
+  }
+}

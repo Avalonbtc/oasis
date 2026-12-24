@@ -1,0 +1,40 @@
+{$OASIS_DOMAIN:localhost} {
+    header {
+        X-Content-Type-Options "nosniff"
+        X-Frame-Options "DENY"
+        Referrer-Policy "strict-origin-when-cross-origin"
+        Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' ws: wss:;"
+    }
+
+    # SSE stream: disable compression and response buffering for instant real-time updates
+    @sse path /api/v1/stream
+    reverse_proxy @sse 127.0.0.1:8080 {
+        flush_interval -1
+    }
+
+    # Downloads: serve pre-built binaries without wasting CPU re-compressing
+    @downloads path /downloads/*
+    reverse_proxy @downloads 127.0.0.1:8080
+
+    # API, Agent WSS, interactive PTY WebSocket, MCP, and agent installer script
+    @backend path /api/* /mcp /install.sh
+    handle @backend {
+        encode zstd gzip
+        reverse_proxy 127.0.0.1:8080
+    }
+
+    # Atomic frontend static release symlink with explicit caching policies
+    handle {
+        encode zstd gzip
+        root * /opt/oasis/current/web/dist
+
+        @immutable path /assets/*
+        header @immutable Cache-Control "public, max-age=31536000, immutable"
+
+        @nocache path /index.html /sw.js
+        header @nocache Cache-Control "no-cache"
+
+        try_files {path} /index.html
+        file_server
+    }
+}

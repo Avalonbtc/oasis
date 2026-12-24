@@ -1,0 +1,680 @@
+package api
+
+import (
+	"bytes"
+	"compress/gzip"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"net/http"
+	"regexp"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/danielgtaylor/huma/v2"
+	"github.com/google/uuid"
+	"golang.org/x/sync/singleflight"
+
+	"github.com/oasis-ops/oasis/internal/domain"
+	"github.com/oasis-ops/oasis/internal/fleet"
+	"github.com/oasis-ops/oasis/pkg/protocol"
+)
+
+// TelemetryReader provides read/dismiss access for history, messages, BMC, BIOS, and audit endpoints.
+type TelemetryReader interface {
+	ListAuditEvents(ctx context.Context, limit, offset int) ([]domain.AuditEvent, error)
+	ListMachineEvents(ctx context.Context, machineID string, unreadOnly bool, limit int) ([]map[string]any, error)
+	DismissMessage(ctx context.Context, machineID, messageKey string) error
+	ClearMessages(ctx context.Context, machineID string) error
+	GetBIOSSnapshot(ctx context.Context, machineID string) (json.RawMessage, error)
+	ListHistory(ctx context.Context, machineID, kind string, from, to time.Time, limit int) ([]json.RawMessage, error)
+}
+
+type bootstrapOutput struct {
+	Body struct {
+		User struct {
+			UserID    string `json:"user_id"`
+			Username  string `json:"username"`
+			CSRFToken string `json:"csrf_token,omitempty"`
+		} `json:"user"`
+		Farms       []fleet.FarmView    `json:"farms"`
+		Machines    []fleet.MachineView `json:"machines"`
+		OnlineCount int                 `json:"online_count"`
+		TotalCount  int                 `json:"total_count"`
+	}
+}
+
+type telemetryOutput struct {
+	Body struct {
+		Machines    []fleet.MachineView `json:"machines"`
+		OnlineCount int                 `json:"online_count"`
+		TotalCount  int                 `json:"total_count"`
+	}
+}
+
+type historyInput struct {
+	ID    string `path:"id"`
+	Kind  string `query:"kind" enum:"system,mining,power,sensors" default:"system"`
+	Hours int    `query:"hours" default:"24" minimum:"1" maximum:"720"`
+	Limit int    `query:"limit" default:"300" maximum:"2000"`
+}
+
+type historyOutput struct {
+	Body struct {
+		Samples []json.RawMessage `json:"samples"`
+	}
+}
+
+type messagesInput struct {
+	ID     string `path:"id"`
+	Unread bool   `query:"unread" default:"false"`
+	Limit  int    `query:"limit" default:"100" maximum:"500"`
+}
+
+type messagesOutput struct {
+	Body struct {
+		Messages []map[string]any `json:"messages"`
+	}
+}
+
+type dismissMessageInput struct {
+	ID        string `path:"id"`
+	CSRFToken string `header:"X-CSRF-Token"`
+	Body      struct {
+		MessageKey string `json:"message_key" minLength:"1"`
+	}
+}
+
+type bmcKindInput struct {
+	ID   string `path:"id"`
+	Kind string `path:"kind" enum:"power,sensors,summary,events"`
+}
+
+type bmcKindOutput struct {
+	Body struct {
+		Kind        string          `json:"kind"`
+		SensorCount int             `json:"sensor_count"`
+		Data        json.RawMessage `json:"data,omitempty"`
+		ObservedAt  *time.Time      `json:"observed_at,omitempty"`
+	}
+}
+
+type biosOutput struct {
+	Body struct {
+		Snapshot json.RawMessage `json:"snapshot,omitempty"`
+	}
+}
+
+type auditInput struct {
+	Limit  int `query:"limit" default:"100" maximum:"500"`
+	Offset int `query:"offset" default:"0" minimum:"0"`
+}
+
+type auditOutput struct {
+	Body struct {
+		Events []domain.AuditEvent `json:"events"`
+	}
+}
+
+var validInstanceNameRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
+
+type instanceLogInput struct {
+	ID   string `path:"id"`
+	Inst string `path:"inst"`
+}
+
+type instanceLogOutput struct {
+	Body struct {
+		Instance string `json:"instance"`
+		Log      string `json:"log"`
+	}
+}
+
+// CacheEpoch is a lock-free monotonic invalidation counter shared with background event hooks.
+type CacheEpoch struct {
+	v atomic.Uint64
+}
+
+func (e *CacheEpoch) Bump() uint64 {
+	if e == nil {
+		return 0
+	}
+	return e.v.Add(1)
+}
+
+func (e *CacheEpoch) Load() uint64 {
+	if e == nil {
+		return 0
+	}
+	return e.v.Load()
+}
+
+type telemetrySnapshot struct {
+	rawJSON   []byte
+	gzJSON    []byte
+	etag      string
+	epoch     uint64
+	createdAt time.Time
+}
+
+type telemetrySnapshotCache struct {
+	mu    sync.Mutex
+	ttl   time.Duration
+	epoch *CacheEpoch
+	sf    singleflight.Group
+	snap  *telemetrySnapshot
+}
+
+func newTelemetrySnapshotCache(ttl time.Duration, epoch *CacheEpoch) *telemetrySnapshotCache {
+	if ttl <= 0 {
+		ttl = 2 * time.Second
+	}
+	if epoch == nil {
+		epoch = &CacheEpoch{}
+	}
+	return &telemetrySnapshotCache{ttl: ttl, epoch: epoch}
+}
+
+func (c *telemetrySnapshotCache) invalidate() {
+	if c == nil {
+		return
+	}
+	c.epoch.Bump()
+	c.mu.Lock()
+	c.snap = nil
+	c.mu.Unlock()
+}
+
+func (s *server) getOrBuildTelemetrySnapshot(ctx context.Context) (*telemetrySnapshot, error) {
+	c := s.telCache
+	ep := c.epoch.Load()
+	now := s.now()
+	c.mu.Lock()
+	if c.snap != nil && c.snap.epoch == ep && now.Sub(c.snap.createdAt) < c.ttl {
+		snap := c.snap
+		c.mu.Unlock()
+		return snap, nil
+	}
+	c.mu.Unlock()
+
+	v, err, _ := c.sf.Do("telemetry", func() (any, error) {
+		ep2 := c.epoch.Load()
+		now2 := s.now()
+		c.mu.Lock()
+		if c.snap != nil && c.snap.epoch == ep2 && now2.Sub(c.snap.createdAt) < c.ttl {
+			snap := c.snap
+			c.mu.Unlock()
+			return snap, nil
+		}
+		c.mu.Unlock()
+
+		buildCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+		defer cancel()
+
+		items, err := s.fleet.ListMachines(buildCtx)
+		if err != nil {
+			return nil, err
+		}
+		s.overlayLiveTelemetry(items)
+		online := 0
+		for i := range items {
+			if items[i].Status.Online {
+				online++
+			}
+			items[i].Status.Sensors = nil
+		}
+		payload := struct {
+			Machines    []fleet.MachineView `json:"machines"`
+			OnlineCount int                 `json:"online_count"`
+			TotalCount  int                 `json:"total_count"`
+		}{
+			Machines:    items,
+			OnlineCount: online,
+			TotalCount:  len(items),
+		}
+		raw, err := json.Marshal(payload)
+		if err != nil {
+			return nil, err
+		}
+		var gzBuf bytes.Buffer
+		zw, _ := gzip.NewWriterLevel(&gzBuf, gzip.BestSpeed)
+		_, _ = zw.Write(raw)
+		_ = zw.Close()
+
+		sum := sha256.Sum256(raw)
+		etag := `"` + hex.EncodeToString(sum[:8]) + `"`
+		snap := &telemetrySnapshot{
+			rawJSON:   raw,
+			gzJSON:    gzBuf.Bytes(),
+			etag:      etag,
+			epoch:     ep2,
+			createdAt: s.now(),
+		}
+		if c.epoch.Load() == ep2 {
+			c.mu.Lock()
+			if c.epoch.Load() == ep2 {
+				c.snap = snap
+			}
+			c.mu.Unlock()
+		}
+		return snap, nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return v.(*telemetrySnapshot), nil
+}
+
+// telemetryCacheMiddleware serves GET /api/v1/telemetry from a 2s pre-serialized,
+// pre-gzipped snapshot with ETag/304 support, and invalidates on fleet mutations.
+func (s *server) telemetryCacheMiddleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet && r.Method != http.MethodHead &&
+			(strings.HasPrefix(r.URL.Path, "/api/v1/machines") || strings.HasPrefix(r.URL.Path, "/api/v1/farms")) {
+			next.ServeHTTP(w, r)
+			s.telCache.invalidate()
+			return
+		}
+		if r.Method == http.MethodGet && r.URL.Path == "/api/v1/telemetry" && s.fleet != nil && s.telCache != nil {
+			if _, err := requireAuth(r.Context()); err != nil {
+				next.ServeHTTP(w, r)
+				return
+			}
+			snap, err := s.getOrBuildTelemetrySnapshot(r.Context())
+			if err != nil {
+				next.ServeHTTP(w, r)
+				return
+			}
+			w.Header().Set("ETag", snap.etag)
+			w.Header().Set("Cache-Control", "no-cache")
+			w.Header().Add("Vary", "Accept-Encoding")
+			if r.Header.Get("If-None-Match") == snap.etag {
+				w.WriteHeader(http.StatusNotModified)
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			if strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
+				w.Header().Set("Content-Encoding", "gzip")
+				w.WriteHeader(http.StatusOK)
+				_, _ = w.Write(snap.gzJSON)
+				return
+			}
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write(snap.rawJSON)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func (s *server) overlayLiveTelemetry(items []fleet.MachineView) {
+	if s.hub == nil {
+		return
+	}
+	for i := range items {
+		if !items[i].Status.Online {
+			continue
+		}
+		mid, err := uuid.Parse(items[i].ID)
+		if err != nil {
+			continue
+		}
+		snap, ok := s.hub.LiveTelemetry(mid)
+		if !ok {
+			continue
+		}
+		if len(snap.System) > 0 && (items[i].Status.SystemObservedAt == nil || snap.SystemObservedAt.After(*items[i].Status.SystemObservedAt)) {
+			items[i].Status.System = snap.System
+			t := snap.SystemObservedAt
+			items[i].Status.SystemObservedAt = &t
+		}
+		if len(snap.Mining) > 0 && (items[i].Status.MiningObservedAt == nil || snap.MiningObservedAt.After(*items[i].Status.MiningObservedAt)) {
+			items[i].Status.Mining = snap.Mining
+			t := snap.MiningObservedAt
+			items[i].Status.MiningObservedAt = &t
+		}
+		if !snap.LastHeartbeatAt.IsZero() && (items[i].Status.LastHeartbeatAt == nil || snap.LastHeartbeatAt.After(*items[i].Status.LastHeartbeatAt)) {
+			t := snap.LastHeartbeatAt
+			items[i].Status.LastHeartbeatAt = &t
+		}
+	}
+}
+
+func (s *server) registerTelemetryRoutes(api huma.API) {
+	sec := []map[string][]string{{"cookieAuth": {}}, {"bearerAuth": {}}}
+
+	huma.Register(api, huma.Operation{
+		OperationID: "get-bootstrap",
+		Method:      http.MethodGet,
+		Path:        "/api/v1/bootstrap",
+		Summary:     "Combined initial session, farms, and fleet telemetry in a single round-trip",
+		Tags:        []string{"telemetry"},
+		Security:    sec,
+	}, func(ctx context.Context, _ *struct{}) (*bootstrapOutput, error) {
+		ac, err := requireAuth(ctx)
+		if err != nil {
+			return nil, mapDomainError(err, s.logger)
+		}
+		out := &bootstrapOutput{}
+		out.Body.User.UserID = ac.Principal.UserID
+		out.Body.User.Username = ac.Principal.Username
+		out.Body.User.CSRFToken = ac.CSRFToken
+		if s.fleet != nil {
+			farms, err := s.fleet.ListFarms(ctx)
+			if err != nil {
+				return nil, mapDomainError(err, s.logger)
+			}
+			if farms == nil {
+				farms = []fleet.FarmView{}
+			}
+			out.Body.Farms = farms
+
+			items, err := s.fleet.ListMachines(ctx)
+			if err != nil {
+				return nil, mapDomainError(err, s.logger)
+			}
+			s.overlayLiveTelemetry(items)
+			online := 0
+			for i := range items {
+				if items[i].Status.Online {
+					online++
+				}
+				items[i].Status.Sensors = nil
+			}
+			out.Body.Machines = items
+			out.Body.OnlineCount = online
+			out.Body.TotalCount = len(items)
+		} else {
+			out.Body.Farms = []fleet.FarmView{}
+			out.Body.Machines = []fleet.MachineView{}
+		}
+		return out, nil
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "get-telemetry",
+		Method:      http.MethodGet,
+		Path:        "/api/v1/telemetry",
+		Summary:     "Get fleet telemetry including machine_status and sensor_count",
+		Tags:        []string{"telemetry"},
+		Security:    sec,
+	}, func(ctx context.Context, _ *struct{}) (*telemetryOutput, error) {
+		if _, err := requireAuth(ctx); err != nil {
+			return nil, mapDomainError(err, s.logger)
+		}
+		items, err := s.fleet.ListMachines(ctx)
+		if err != nil {
+			return nil, mapDomainError(err, s.logger)
+		}
+		s.overlayLiveTelemetry(items)
+		online := 0
+		for i := range items {
+			if items[i].Status.Online {
+				online++
+			}
+			// Keep sensor_count on fleet list responses; omit heavy per-sensor arrays.
+			items[i].Status.Sensors = nil
+		}
+		out := &telemetryOutput{}
+		out.Body.Machines = items
+		out.Body.OnlineCount = online
+		out.Body.TotalCount = len(items)
+		return out, nil
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "get-machine-history",
+		Method:      http.MethodGet,
+		Path:        "/api/v1/machines/{id}/history",
+		Summary:     "Get historical metrics for a machine",
+		Tags:        []string{"telemetry"},
+		Security:    sec,
+	}, func(ctx context.Context, in *historyInput) (*historyOutput, error) {
+		if _, err := requireAuth(ctx); err != nil {
+			return nil, mapDomainError(err, s.logger)
+		}
+		out := &historyOutput{}
+		if s.telemetry == nil {
+			out.Body.Samples = []json.RawMessage{}
+			return out, nil
+		}
+		to := s.now().UTC()
+		from := to.Add(-time.Duration(in.Hours) * time.Hour)
+		samples, err := s.telemetry.ListHistory(ctx, in.ID, in.Kind, from, to, in.Limit)
+		if err != nil {
+			return nil, mapDomainError(err, s.logger)
+		}
+		out.Body.Samples = samples
+		return out, nil
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "get-machine-messages",
+		Method:      http.MethodGet,
+		Path:        "/api/v1/machines/{id}/messages",
+		Summary:     "Get structured machine events/messages",
+		Tags:        []string{"telemetry"},
+		Security:    sec,
+	}, func(ctx context.Context, in *messagesInput) (*messagesOutput, error) {
+		if _, err := requireAuth(ctx); err != nil {
+			return nil, mapDomainError(err, s.logger)
+		}
+		out := &messagesOutput{}
+		if s.telemetry == nil {
+			out.Body.Messages = []map[string]any{}
+			return out, nil
+		}
+		msgs, err := s.telemetry.ListMachineEvents(ctx, in.ID, in.Unread, in.Limit)
+		if err != nil {
+			return nil, mapDomainError(err, s.logger)
+		}
+		out.Body.Messages = msgs
+		return out, nil
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID:   "dismiss-machine-message",
+		Method:        http.MethodPost,
+		Path:          "/api/v1/machines/{id}/messages/dismiss",
+		Summary:       "Dismiss a machine message",
+		Tags:          []string{"telemetry"},
+		DefaultStatus: http.StatusNoContent,
+		Security:      sec,
+	}, func(ctx context.Context, in *dismissMessageInput) (*struct{}, error) {
+		ac, err := requireAuth(ctx)
+		if err != nil {
+			return nil, mapDomainError(err, s.logger)
+		}
+		if err := requireCSRFIfWeb(ac, in.CSRFToken); err != nil {
+			return nil, mapDomainError(err, s.logger)
+		}
+		if s.telemetry != nil {
+			if err := s.telemetry.DismissMessage(ctx, in.ID, in.Body.MessageKey); err != nil {
+				return nil, mapDomainError(err, s.logger)
+			}
+		}
+		return nil, nil
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "get-instance-log",
+		Method:      http.MethodGet,
+		Path:        "/api/v1/machines/{id}/instances/{inst}/log",
+		Summary:     "Read recent miner instance log from connected agent",
+		Tags:        []string{"telemetry"},
+		Security:    sec,
+	}, func(ctx context.Context, in *instanceLogInput) (*instanceLogOutput, error) {
+		if _, err := requireAuth(ctx); err != nil {
+			return nil, mapDomainError(err, s.logger)
+		}
+		mid, err := uuid.Parse(in.ID)
+		if err != nil {
+			return nil, mapDomainError(domain.NewError(domain.ErrNotFound, "machine not found"), s.logger)
+		}
+		if !validInstanceNameRe.MatchString(in.Inst) {
+			return nil, mapDomainError(domain.NewError(domain.ErrValidation, "invalid instance name"), s.logger)
+		}
+		if s.hub == nil || !s.hub.IsConnected(mid) {
+			return nil, mapDomainError(domain.NewError(domain.ErrConflict, "machine agent is offline"), s.logger)
+		}
+
+		streamID := uuid.NewString()
+		chunkCh := make(chan string, 16)
+		logDone := make(chan struct{})
+		s.hub.RegisterStreamForMachine(streamID, mid, func(env protocol.Envelope) {
+			if env.Type != protocol.MsgLogChunk {
+				return
+			}
+			p, err := protocol.UnmarshalPayload[protocol.LogChunkPayload](env)
+			if err != nil {
+				return
+			}
+			select {
+			case chunkCh <- p.Data:
+			default:
+			}
+		}, func() {
+			select {
+			case <-logDone:
+			default:
+				close(logDone)
+			}
+		})
+		defer s.hub.UnregisterStream(streamID)
+
+		if err := s.hub.SendFrame(ctx, mid, protocol.MsgLogStart, streamID, protocol.LogStartPayload{
+			StreamID:  streamID,
+			Instance:  in.Inst,
+			TailLines: 200,
+		}); err != nil {
+			return nil, mapDomainError(domain.WrapError(domain.ErrInternal, "start log stream", err), s.logger)
+		}
+		defer func() {
+			_ = s.hub.SendFrame(context.Background(), mid, protocol.MsgLogStop, streamID, protocol.LogStopPayload{StreamID: streamID})
+		}()
+
+		const maxLogBytes = 512 * 1024
+		var b strings.Builder
+		idleTimer := time.NewTimer(1500 * time.Millisecond)
+		defer idleTimer.Stop()
+		totalTimer := time.NewTimer(5 * time.Second)
+		defer totalTimer.Stop()
+	collect:
+		for {
+			select {
+			case chunk := <-chunkCh:
+				rem := maxLogBytes - b.Len()
+				if rem <= 0 {
+					break collect
+				}
+				if len(chunk) > rem {
+					b.WriteString(chunk[:rem])
+					break collect
+				}
+				b.WriteString(chunk)
+				// Drain immediately available follow-up chunks without blocking.
+				if !idleTimer.Stop() {
+					select {
+					case <-idleTimer.C:
+					default:
+					}
+				}
+				idleTimer.Reset(150 * time.Millisecond)
+			case <-idleTimer.C:
+				break collect
+			case <-totalTimer.C:
+				break collect
+			case <-logDone:
+				break collect
+			case <-ctx.Done():
+				break collect
+			}
+		}
+
+		out := &instanceLogOutput{}
+		out.Body.Instance = in.Inst
+		out.Body.Log = b.String()
+		return out, nil
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "get-machine-bmc",
+		Method:      http.MethodGet,
+		Path:        "/api/v1/machines/{id}/bmc/{kind}",
+		Summary:     "Get BMC power/sensors snapshot including sensor_count",
+		Tags:        []string{"bmc"},
+		Security:    sec,
+	}, func(ctx context.Context, in *bmcKindInput) (*bmcKindOutput, error) {
+		if _, err := requireAuth(ctx); err != nil {
+			return nil, mapDomainError(err, s.logger)
+		}
+		m, err := s.fleet.GetMachine(ctx, in.ID)
+		if err != nil {
+			return nil, mapDomainError(err, s.logger)
+		}
+		out := &bmcKindOutput{}
+		out.Body.Kind = in.Kind
+		out.Body.SensorCount = m.Status.SensorCount
+		switch in.Kind {
+		case "power":
+			out.Body.Data = m.Status.Power
+			out.Body.ObservedAt = m.Status.PowerObservedAt
+		case "sensors", "summary":
+			out.Body.Data = m.Status.Sensors
+			out.Body.ObservedAt = m.Status.SensorsObservedAt
+		case "events":
+			out.Body.Data = json.RawMessage(`{"items":[]}`)
+			out.Body.ObservedAt = m.Status.SensorsObservedAt
+		}
+		return out, nil
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "get-machine-bios",
+		Method:      http.MethodGet,
+		Path:        "/api/v1/machines/{id}/bios",
+		Summary:     "Get cached Supermicro SUM BIOS snapshot",
+		Tags:        []string{"bmc"},
+		Security:    sec,
+	}, func(ctx context.Context, in *machineIDInput) (*biosOutput, error) {
+		if _, err := requireAuth(ctx); err != nil {
+			return nil, mapDomainError(err, s.logger)
+		}
+		out := &biosOutput{}
+		if s.telemetry != nil {
+			raw, err := s.telemetry.GetBIOSSnapshot(ctx, in.ID)
+			if err != nil {
+				return nil, mapDomainError(err, s.logger)
+			}
+			out.Body.Snapshot = raw
+		}
+		return out, nil
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "list-audit-events",
+		Method:      http.MethodGet,
+		Path:        "/api/v1/audit",
+		Summary:     "List audit log events",
+		Tags:        []string{"audit"},
+		Security:    sec,
+	}, func(ctx context.Context, in *auditInput) (*auditOutput, error) {
+		if _, err := requireAuth(ctx); err != nil {
+			return nil, mapDomainError(err, s.logger)
+		}
+		out := &auditOutput{}
+		if s.telemetry == nil {
+			out.Body.Events = []domain.AuditEvent{}
+			return out, nil
+		}
+		evs, err := s.telemetry.ListAuditEvents(ctx, in.Limit, in.Offset)
+		if err != nil {
+			return nil, mapDomainError(err, s.logger)
+		}
+		out.Body.Events = evs
+		return out, nil
+	})
+}

@@ -1,0 +1,37 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  go:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.26"
+          cache: true
+
+      - name: Verify sqlc compile and diff
+        run: |
+          go run github.com/sqlc-dev/sqlc/cmd/sqlc@latest compile -f internal/store/sqlc.yaml
+          go run github.com/sqlc-dev/sqlc/cmd/sqlc@latest diff -f internal/store/sqlc.yaml
+
+      - name: Go vet
+        run: go vet ./...
+
+      - name: Go test (race)
+        run: go test -race -count=1 ./...
+
+      - name: Build server
+        run: CGO_ENABLED=0 go build ./cmd/server
+
+      - name: golangci-lint
+        uses: golangci/golangci-lint-action@v7
+        with:
+          version: latest

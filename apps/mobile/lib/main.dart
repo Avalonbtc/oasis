@@ -1,0 +1,285 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import 'core/providers.dart';
+import 'core/push/background_monitor.dart';
+import 'core/push/push_service.dart';
+import 'core/theme.dart';
+import 'features/alerts/alerts_page.dart';
+import 'features/control/flights_page.dart';
+import 'features/fleet/machines_page.dart';
+import 'features/fleet/overview_page.dart';
+import 'features/machine/machine_detail_page.dart';
+import 'features/servers/servers_page.dart';
+import 'features/settings/more_page.dart';
+import 'widgets/oasis_glass_motion.dart';
+import 'widgets/oasis_push_banner.dart';
+
+void main() {
+  WidgetsFlutterBinding.ensureInitialized();
+  OasisBackgroundMonitor.init();
+  PaintingBinding.instance.imageCache
+    ..maximumSize = 200
+    ..maximumSizeBytes = 64 << 20;
+  runApp(const ProviderScope(child: OasisApp()));
+}
+
+class OasisApp extends ConsumerStatefulWidget {
+  const OasisApp({super.key});
+
+  @override
+  ConsumerState<OasisApp> createState() => _OasisAppState();
+}
+
+class _OasisAppState extends ConsumerState<OasisApp> with WidgetsBindingObserver {
+  final _navKey = GlobalKey<NavigatorState>();
+  final _tabNotifier = ValueNotifier<int>(0);
+  String? _pushBoundServerId;
+  bool _forceServerScreen = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final resumed = state == AppLifecycleState.resumed;
+    PushService.instance.isForeground = resumed;
+    if (resumed) {
+      () async {
+        await ref.read(serverListProvider.notifier).reloadFromStore();
+        if (!mounted) return;
+        final synced = await PushService.instance
+            .onAppResumed(ref.read(oasisApiProvider));
+        if (synced && mounted) {
+          ref.invalidate(alertChannelsProvider);
+        }
+      }();
+    }
+  }
+
+  @override
+  void dispose() {
+    _tabNotifier.dispose();
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  void _handleDeepLink(String route) {
+    final nav = _navKey.currentState;
+    if (nav == null) return;
+    if (route.startsWith('/machines/')) {
+      final id = route.replaceFirst('/machines/', '').split('/').first;
+      if (id.isNotEmpty) {
+        nav.push(
+          OasisPageRoute<void>(
+            builder: (_) => MachineDetailPage(machineId: id),
+          ),
+        );
+      }
+      return;
+    }
+    if (route.startsWith('/alerts')) {
+      _tabNotifier.value = 3;
+      return;
+    }
+    _tabNotifier.value = 0;
+  }
+
+  void _ensurePushBound() {
+    final server = ref.watch(activeServerProvider);
+    final api = ref.watch(oasisApiProvider);
+    if (server == null ||
+        api == null ||
+        server.accessToken == null ||
+        server.accessToken!.isEmpty) {
+      _pushBoundServerId = null;
+      return;
+    }
+    if (_pushBoundServerId == server.id) return;
+    _pushBoundServerId = server.id;
+    final push = PushService.instance;
+    push.onDeepLink = _handleDeepLink;
+    push.onForegroundBanner = (payload) {
+      final ctx = _navKey.currentContext;
+      if (ctx == null) return;
+      showOasisPushBanner(
+        ctx,
+        payload: payload,
+        onTap: payload.route.isNotEmpty
+            ? () => _handleDeepLink(payload.route)
+            : null,
+      );
+    };
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      await push.initLocal();
+      await push.requestPermission();
+      await OasisBackgroundMonitor.start();
+      await push.initCloudPush(api);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    _ensurePushBound();
+    final themeMode = ref.watch(themeModeProvider);
+    final serverListAsync = ref.watch(serverListProvider);
+    final activeServer = ref.watch(activeServerProvider);
+    final hasSession = activeServer?.accessToken != null &&
+        activeServer!.accessToken!.isNotEmpty;
+    final showShell = hasSession && !_forceServerScreen;
+
+    return MaterialApp(
+      navigatorKey: _navKey,
+      title: 'Oasis',
+      debugShowCheckedModeBanner: false,
+      theme: OasisTheme.light(),
+      darkTheme: OasisTheme.dark(),
+      themeMode: themeMode,
+      home: Builder(
+        builder: (homeCtx) {
+          final c = homeCtx.c;
+          final overlay = c.isDark
+              ? SystemUiOverlayStyle(
+                  statusBarColor: Colors.transparent,
+                  statusBarIconBrightness: Brightness.light,
+                  statusBarBrightness: Brightness.dark,
+                  systemNavigationBarColor: c.bg,
+                  systemNavigationBarIconBrightness: Brightness.light,
+                )
+              : SystemUiOverlayStyle(
+                  statusBarColor: Colors.transparent,
+                  statusBarIconBrightness: Brightness.dark,
+                  statusBarBrightness: Brightness.light,
+                  systemNavigationBarColor: c.bg,
+                  systemNavigationBarIconBrightness: Brightness.dark,
+                );
+
+          return AnnotatedRegion<SystemUiOverlayStyle>(
+            value: overlay,
+            child: serverListAsync.when(
+              loading: () => Scaffold(
+                backgroundColor: c.bg,
+                body: const Center(child: CircularProgressIndicator()),
+              ),
+              error: (_, __) => ServersPage(
+                onSignedIn: () => setState(() => _forceServerScreen = false),
+              ),
+              data: (_) => showShell
+                  ? _OasisHomeHost(
+                      tabNotifier: _tabNotifier,
+                      onSwitchServer: () =>
+                          setState(() => _forceServerScreen = true),
+                    )
+                  : ServersPage(
+                      onSignedIn: () {
+                        _tabNotifier.value = 0;
+                        setState(() => _forceServerScreen = false);
+                      },
+                    ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+/// Isolated tab host so switching tabs NEVER rebuilds MaterialApp or AnnotatedRegion.
+class _OasisHomeHost extends ConsumerWidget {
+  const _OasisHomeHost({
+    required this.tabNotifier,
+    required this.onSwitchServer,
+  });
+
+  final ValueNotifier<int> tabNotifier;
+  final VoidCallback onSwitchServer;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final issueCount = ref.watch(issueCountProvider);
+    return ValueListenableBuilder<int>(
+      valueListenable: tabNotifier,
+      builder: (_, tab, __) => OasisShell(
+        tab: tab,
+        issueCount: issueCount,
+        onSelectTab: (i) => tabNotifier.value = i,
+        onSwitchServer: onSwitchServer,
+      ),
+    );
+  }
+}
+
+/// V1 5-tab console shell wrapped in 120fps Liquid Glass Dock & SmoothTabStack.
+class OasisShell extends StatelessWidget {
+  const OasisShell({
+    super.key,
+    required this.tab,
+    required this.issueCount,
+    required this.onSelectTab,
+    required this.onSwitchServer,
+  });
+
+  final int tab;
+  final int issueCount;
+  final ValueChanged<int> onSelectTab;
+  final VoidCallback onSwitchServer;
+
+  @override
+  Widget build(BuildContext context) {
+    return OasisDepthBackdrop(
+      child: Scaffold(
+        extendBody: true,
+        body: SmoothTabStack(
+          index: tab,
+          children: [
+            OverviewPage(onOpenTab: onSelectTab),
+            const MachinesPage(),
+            const FlightsPage(),
+            const AlertsPage(),
+            MorePage(onSwitchServer: onSwitchServer),
+          ],
+        ),
+        bottomNavigationBar: GlassFloatingDock(
+          currentIndex: tab,
+          onTap: onSelectTab,
+          items: [
+            const (
+              icon: Icons.grid_view_outlined,
+              activeIcon: Icons.grid_view_rounded,
+              label: '总览',
+              badgeCount: 0,
+            ),
+            const (
+              icon: Icons.dns_outlined,
+              activeIcon: Icons.dns,
+              label: '矿机',
+              badgeCount: 0,
+            ),
+            const (
+              icon: Icons.rocket_launch_outlined,
+              activeIcon: Icons.rocket_launch,
+              label: '飞行表',
+              badgeCount: 0,
+            ),
+            (
+              icon: Icons.notifications_none_rounded,
+              activeIcon: Icons.notifications_rounded,
+              label: '通知',
+              badgeCount: issueCount,
+            ),
+            const (
+              icon: Icons.more_horiz,
+              activeIcon: Icons.more_horiz_rounded,
+              label: '更多',
+              badgeCount: 0,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

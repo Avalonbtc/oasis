@@ -1,0 +1,947 @@
+import 'dart:math' as math;
+
+import 'package:flutter/cupertino.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/physics.dart';
+import 'package:flutter/services.dart';
+
+import '../core/theme.dart';
+
+/// Shared 120fps motion tokens and OS Reduced Motion helper for Oasis.
+class OasisMotion {
+  OasisMotion._();
+
+  static const Curve continuityCurve = Cubic(0.32, 0.72, 0.0, 1.0);
+  static const Curve fluidCurve = Cubic(0.22, 1.0, 0.36, 1.0);
+  static const Duration reducedFadeDuration = Duration(milliseconds: 150);
+  static const ScrollPhysics scrollPhysics =
+      AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics());
+
+  static bool reduceMotion(BuildContext context) =>
+      MediaQuery.disableAnimationsOf(context);
+}
+
+/// Interactive iOS swipe-back route with continuity timing and Reduced Motion fade fallback.
+class OasisPageRoute<T> extends CupertinoPageRoute<T> {
+  OasisPageRoute({
+    required super.builder,
+    super.settings,
+    super.title,
+    super.maintainState = true,
+    super.fullscreenDialog = false,
+  });
+
+  @override
+  Duration get transitionDuration => const Duration(milliseconds: 400);
+
+  @override
+  Duration get reverseTransitionDuration => const Duration(milliseconds: 300);
+
+  @override
+  Widget buildTransitions(
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+    Widget child,
+  ) {
+    if (OasisMotion.reduceMotion(context)) {
+      return FadeTransition(
+        opacity: CurvedAnimation(parent: animation, curve: Curves.easeOut),
+        child: child,
+      );
+    }
+    return super.buildTransitions(context, animation, secondaryAnimation, child);
+  }
+}
+
+/// Tracks active modal sheet progress so underlying content smoothly recedes to scale 0.94.
+class OasisSheetDepth {
+  OasisSheetDepth._();
+
+  static final ValueNotifier<double> progress = ValueNotifier<double>(0.0);
+  static final Map<Object, double> _active = <Object, double>{};
+
+  static void update(Object token, double value) {
+    final clamped = value.clamp(0.0, 1.0);
+    if (clamped <= 0.0005) {
+      _active.remove(token);
+    } else {
+      _active[token] = clamped;
+    }
+    _recompute();
+  }
+
+  static void remove(Object token) {
+    if (_active.remove(token) != null) {
+      _recompute();
+    }
+  }
+
+  static void _recompute() {
+    var maxVal = 0.0;
+    for (final v in _active.values) {
+      if (v > maxVal) maxVal = v;
+    }
+    if ((progress.value - maxVal).abs() > 0.0005 ||
+        (maxVal == 0.0 && progress.value != 0.0)) {
+      progress.value = maxVal;
+    }
+  }
+}
+
+/// Pure-GPU backdrop wrapper that scales underlying content to 0.94 while a sheet opens/drags.
+/// Zero saveLayer, zero relayout, bypassed at rest and under Reduced Motion.
+class OasisDepthBackdrop extends StatelessWidget {
+  final Widget child;
+  const OasisDepthBackdrop({super.key, required this.child});
+
+  @override
+  Widget build(BuildContext context) {
+    if (OasisMotion.reduceMotion(context)) {
+      return child;
+    }
+    return AnimatedBuilder(
+      animation: OasisSheetDepth.progress,
+      child: RepaintBoundary(child: child),
+      builder: (_, cachedChild) {
+        final t = OasisSheetDepth.progress.value;
+        if (t <= 0.0005) return cachedChild!;
+        return Transform.scale(
+          scale: 1.0 - 0.06 * t,
+          alignment: Alignment.center,
+          child: cachedChild,
+        );
+      },
+    );
+  }
+}
+
+/// Presents a modal bottom sheet coupled to [OasisDepthBackdrop] (0.94 receding depth).
+Future<T?> showOasisBottomSheet<T>({
+  required BuildContext context,
+  required WidgetBuilder builder,
+  bool isScrollControlled = true,
+  bool useRootNavigator = false,
+  bool isDismissible = true,
+  bool enableDrag = true,
+  Color? barrierColor,
+}) {
+  final navigator = Navigator.of(context, rootNavigator: useRootNavigator);
+  final reduceMotion = OasisMotion.reduceMotion(context);
+  final themes = InheritedTheme.capture(from: context, to: navigator.context);
+  final isDark = Theme.of(context).brightness == Brightness.dark;
+  final effectiveBarrier =
+      barrierColor ?? Colors.black.withAlpha(isDark ? 128 : 96);
+
+  return navigator.push<T>(
+    _OasisModalBottomSheetRoute<T>(
+      builder: builder,
+      capturedThemes: themes,
+      isScrollControlled: isScrollControlled,
+      isDismissible: isDismissible,
+      enableDrag: enableDrag,
+      modalBarrierColor: effectiveBarrier,
+      reduceMotion: reduceMotion,
+    ),
+  );
+}
+
+class _OasisModalBottomSheetRoute<T> extends ModalBottomSheetRoute<T> {
+  final bool reduceMotion;
+  final Object _depthToken = Object();
+  AnimationController? _trackedCtrl;
+
+  _OasisModalBottomSheetRoute({
+    required super.builder,
+    super.capturedThemes,
+    required super.isScrollControlled,
+    super.isDismissible = true,
+    super.enableDrag = true,
+    super.modalBarrierColor,
+    required this.reduceMotion,
+  }) : super(
+          backgroundColor: Colors.transparent,
+          elevation: 0,
+          sheetAnimationStyle: AnimationStyle(
+            duration: reduceMotion
+                ? OasisMotion.reducedFadeDuration
+                : const Duration(milliseconds: 420),
+            reverseDuration: reduceMotion
+                ? OasisMotion.reducedFadeDuration
+                : const Duration(milliseconds: 300),
+            curve:
+                reduceMotion ? Curves.easeOut : OasisMotion.continuityCurve,
+            reverseCurve:
+                reduceMotion ? Curves.easeIn : OasisMotion.continuityCurve,
+          ),
+        );
+
+  void _syncDepth() {
+    if (reduceMotion) return;
+    final ctrl = _trackedCtrl;
+    if (ctrl == null) return;
+    final raw = ctrl.value;
+    final curved = (ctrl.status == AnimationStatus.forward ||
+            ctrl.status == AnimationStatus.reverse)
+        ? OasisMotion.continuityCurve.transform(raw)
+        : raw;
+    OasisSheetDepth.update(_depthToken, curved);
+  }
+
+  @override
+  AnimationController createAnimationController() {
+    final ctrl = super.createAnimationController();
+    _trackedCtrl = ctrl;
+    if (!reduceMotion) {
+      ctrl.addListener(_syncDepth);
+    }
+    return ctrl;
+  }
+
+  @override
+  Widget buildTransitions(
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+    Widget child,
+  ) {
+    if (reduceMotion) {
+      return FadeTransition(
+        opacity: CurvedAnimation(parent: animation, curve: Curves.easeOut),
+        child: child,
+      );
+    }
+    return super.buildTransitions(context, animation, secondaryAnimation, child);
+  }
+
+  @override
+  void dispose() {
+    _trackedCtrl?.removeListener(_syncDepth);
+    OasisSheetDepth.remove(_depthToken);
+    super.dispose();
+  }
+}
+
+/// Zero-BackdropFilter locked-120fps optical Liquid Glass bottom sheet container
+/// with specular top highlight rim & drag handle.
+class GlassBottomSheetShell extends StatelessWidget {
+  final Widget child;
+  final double radius;
+  final double? maxHeightFraction;
+  final EdgeInsetsGeometry padding;
+
+  const GlassBottomSheetShell({
+    super.key,
+    required this.child,
+    this.radius = 26,
+    this.maxHeightFraction,
+    this.padding = const EdgeInsets.fromLTRB(16, 10, 16, 18),
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.c;
+    final bottomPad = MediaQuery.paddingOf(context).bottom;
+    final maxH = maxHeightFraction != null
+        ? MediaQuery.sizeOf(context).height * maxHeightFraction!
+        : double.infinity;
+
+    return Padding(
+      padding: EdgeInsets.fromLTRB(10, 24, 10, math.max(10, bottomPad)),
+      child: Align(
+        alignment: Alignment.bottomCenter,
+        heightFactor: 1.0,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: 520, maxHeight: maxH),
+          child: RepaintBoundary(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(radius),
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: c.isDark
+                      ? const [
+                          Color(0xF5222932),
+                          Color(0xF815191F),
+                        ]
+                      : const [
+                          Color(0xF8FFFFFF),
+                          Color(0xFAF2F5F8),
+                        ],
+                ),
+                border: Border.all(
+                  color: c.isDark
+                      ? Colors.white.withAlpha(42)
+                      : Colors.black.withAlpha(22),
+                  width: 0.9,
+                ),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withAlpha(c.isDark ? 150 : 30),
+                    blurRadius: 28,
+                    offset: const Offset(0, 12),
+                    spreadRadius: -4,
+                  ),
+                ],
+              ),
+              child: Stack(
+                children: [
+                  if (c.isDark)
+                    Positioned(
+                      top: 0,
+                      left: 28,
+                      right: 28,
+                      height: 1,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            colors: [
+                              Colors.white.withAlpha(0),
+                              Colors.white.withAlpha(115),
+                              Colors.white.withAlpha(0),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  Padding(
+                    padding: padding,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Center(
+                          child: Container(
+                            width: 36,
+                            height: 4,
+                            margin: const EdgeInsets.only(bottom: 12),
+                            decoration: BoxDecoration(
+                              color: c.isDark
+                                  ? Colors.white.withAlpha(64)
+                                  : Colors.black.withAlpha(42),
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                          ),
+                        ),
+                        Flexible(child: child),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Compact optical Liquid Glass pill (used for AppBar farm switcher).
+class GlassPill extends StatelessWidget {
+  final Widget child;
+  final VoidCallback? onTap;
+  final EdgeInsetsGeometry padding;
+
+  const GlassPill({
+    super.key,
+    required this.child,
+    this.onTap,
+    this.padding = const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.c;
+    final body = DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(999),
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: c.glassFill,
+        ),
+        border: Border.all(color: c.glassBorder, width: 0.85),
+      ),
+      child: Padding(padding: padding, child: child),
+    );
+    if (onTap == null) return body;
+    return Material(
+      type: MaterialType.transparency,
+      borderRadius: BorderRadius.circular(999),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: body,
+      ),
+    );
+  }
+}
+
+/// Tab descriptor for [GlassFloatingDock].
+typedef GlassDockItem = ({
+  IconData icon,
+  IconData activeIcon,
+  String label,
+  int badgeCount,
+});
+
+/// Zero-BackdropFilter locked-120fps optical Liquid Glass floating pill dock:
+/// - Underdamped Apple spring physics (mass 1, stiffness 340, damping 25)
+/// - Velocity-coupled liquid droplet stretch lens
+/// - Specular top highlight rim & hairline optical glass border
+/// - Horizontal drag-to-scrub & tap with haptic feedback
+class GlassFloatingDock extends StatefulWidget {
+  final int currentIndex;
+  final ValueChanged<int> onTap;
+  final List<GlassDockItem> items;
+
+  const GlassFloatingDock({
+    super.key,
+    required this.currentIndex,
+    required this.onTap,
+    required this.items,
+  });
+
+  @override
+  State<GlassFloatingDock> createState() => _GlassFloatingDockState();
+}
+
+class _GlassFloatingDockState extends State<GlassFloatingDock>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _posCtrl = AnimationController.unbounded(
+    vsync: this,
+    value: widget.currentIndex.toDouble(),
+  );
+  bool _dragging = false;
+
+  static const SpringDescription _iosSpring = SpringDescription(
+    mass: 1.0,
+    stiffness: 340.0,
+    damping: 25.0,
+  );
+
+  @override
+  void didUpdateWidget(covariant GlassFloatingDock oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.currentIndex != widget.currentIndex && !_dragging) {
+      if (OasisMotion.reduceMotion(context)) {
+        _posCtrl.value = widget.currentIndex.toDouble();
+      } else {
+        _posCtrl.animateWith(
+          SpringSimulation(
+            _iosSpring,
+            _posCtrl.value,
+            widget.currentIndex.toDouble(),
+            _posCtrl.velocity,
+          ),
+        );
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _posCtrl.dispose();
+    super.dispose();
+  }
+
+  void _scrubUpdate(double localX, double width, int n) {
+    if (width <= 0 || n <= 1) return;
+    final slotW = width / n;
+    final target = ((localX - slotW / 2) / slotW).clamp(0.0, (n - 1).toDouble());
+    _posCtrl.value = target;
+  }
+
+  void _scrubEnd(double velocityPx, double width, int n) {
+    _dragging = false;
+    final snapped = _posCtrl.value.round().clamp(0, n - 1);
+    final slotW = width / n;
+    final velUnits = slotW > 0 ? velocityPx / slotW : 0.0;
+    if (OasisMotion.reduceMotion(context)) {
+      _posCtrl.value = snapped.toDouble();
+    } else {
+      _posCtrl.animateWith(
+        SpringSimulation(
+          _iosSpring,
+          _posCtrl.value,
+          snapped.toDouble(),
+          velUnits,
+        ),
+      );
+    }
+    if (snapped != widget.currentIndex) {
+      HapticFeedback.selectionClick();
+      widget.onTap(snapped);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.c;
+    final viewPad = MediaQuery.paddingOf(context);
+    final n = widget.items.length;
+
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        math.max(16, viewPad.left + 10),
+        0,
+        math.max(16, viewPad.right + 10),
+        math.max(12, viewPad.bottom + 6),
+      ),
+      child: Align(
+        alignment: Alignment.bottomCenter,
+        heightFactor: 1.0,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 460),
+          child: SizedBox(
+            height: 64,
+            child: Stack(
+              children: [
+                // Zero-BackdropFilter optical glass dock shell (locked 120fps)
+                Positioned.fill(
+                  child: RepaintBoundary(
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(999),
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: c.dockShell,
+                        ),
+                        border: Border.all(
+                          color: c.isDark
+                              ? Colors.white.withAlpha(54)
+                              : Colors.black.withAlpha(24),
+                          width: 0.9,
+                        ),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withAlpha(c.isDark ? 160 : 30),
+                            blurRadius: 24,
+                            offset: const Offset(0, 10),
+                            spreadRadius: -4,
+                          ),
+                        ],
+                      ),
+                      child: c.isDark
+                          ? Stack(
+                              children: [
+                                Positioned(
+                                  top: 0,
+                                  left: 28,
+                                  right: 28,
+                                  height: 1.1,
+                                  child: DecoratedBox(
+                                    decoration: BoxDecoration(
+                                      gradient: LinearGradient(
+                                        colors: [
+                                          Colors.white.withAlpha(0),
+                                          Colors.white.withAlpha(120),
+                                          Colors.white.withAlpha(0),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            )
+                          : null,
+                    ),
+                  ),
+                ),
+                // Foreground spring-animated liquid lens & tabs in isolated RepaintBoundary
+                Positioned.fill(
+                  child: Padding(
+                    padding: const EdgeInsets.all(5),
+                    child: RepaintBoundary(
+                      child: LayoutBuilder(
+                        builder: (_, constraints) {
+                          final width = constraints.maxWidth;
+                          final slotW = width / n;
+                          final rm = OasisMotion.reduceMotion(context);
+
+                          return GestureDetector(
+                            behavior: HitTestBehavior.translucent,
+                            onHorizontalDragStart: (d) {
+                              _dragging = true;
+                              _posCtrl.stop();
+                              _scrubUpdate(d.localPosition.dx, width, n);
+                            },
+                            onHorizontalDragUpdate: (d) {
+                              _scrubUpdate(d.localPosition.dx, width, n);
+                            },
+                            onHorizontalDragEnd: (d) {
+                              _scrubEnd(d.primaryVelocity ?? 0, width, n);
+                            },
+                            onHorizontalDragCancel: () {
+                              _scrubEnd(0, width, n);
+                            },
+                            child: AnimatedBuilder(
+                              animation: _posCtrl,
+                              builder: (_, __) {
+                                final pos = _posCtrl.value
+                                    .clamp(0.0, (n - 1).toDouble());
+                                final vel = _posCtrl.velocity;
+                                final stretch = rm
+                                    ? 0.0
+                                    : (vel.abs() / 18.0).clamp(0.0, 0.22);
+                                final scaleX = 1.0 + stretch * 0.65;
+                                final scaleY = 1.0 - stretch * 0.68;
+                                final renderedW = slotW * scaleX;
+                                final leadShift =
+                                    vel.sign * stretch * slotW * 0.08;
+                                final centerX = ((pos + 0.5) * slotW + leadShift)
+                                    .clamp(
+                                      renderedW / 2,
+                                      math.max(renderedW / 2,
+                                          width - renderedW / 2),
+                                    );
+                                final dx = centerX - slotW / 2;
+
+                                return Stack(
+                                  clipBehavior: Clip.none,
+                                  children: [
+                                    Positioned(
+                                      left: 0,
+                                      top: 0,
+                                      width: slotW,
+                                      height: 54.0,
+                                      child: Transform.translate(
+                                        offset: Offset(dx, 0),
+                                        child: Transform(
+                                          alignment: Alignment.center,
+                                          transform: Matrix4.diagonal3Values(
+                                            scaleX,
+                                            scaleY,
+                                            1.0,
+                                          ),
+                                          child: DecoratedBox(
+                                            decoration: BoxDecoration(
+                                              borderRadius:
+                                                  BorderRadius.circular(999),
+                                              gradient: LinearGradient(
+                                                begin: Alignment.topCenter,
+                                                end: Alignment.bottomCenter,
+                                                colors: c.dockLens,
+                                              ),
+                                              border: Border.all(
+                                                color: c.dockLensBorder,
+                                                width: 0.8,
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                    Row(
+                                      children: [
+                                        for (int i = 0; i < n; i++)
+                                          Expanded(
+                                            child: _LiquidDockTab(
+                                              item: widget.items[i],
+                                              closeness: (1.0 - (pos - i).abs())
+                                                  .clamp(0.0, 1.0),
+                                              reduceMotion: rm,
+                                              activeColor: c.dockActive,
+                                              inactiveColor: c.dockInactive,
+                                              badgeBg: c.bad,
+                                              onTap: () {
+                                                HapticFeedback.selectionClick();
+                                                widget.onTap(i);
+                                              },
+                                            ),
+                                          ),
+                                      ],
+                                    ),
+                                  ],
+                                );
+                              },
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _LiquidDockTab extends StatelessWidget {
+  final GlassDockItem item;
+  final double closeness;
+  final bool reduceMotion;
+  final Color activeColor;
+  final Color inactiveColor;
+  final Color badgeBg;
+  final VoidCallback onTap;
+
+  const _LiquidDockTab({
+    required this.item,
+    required this.closeness,
+    required this.reduceMotion,
+    required this.activeColor,
+    required this.inactiveColor,
+    required this.badgeBg,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final color = Color.lerp(inactiveColor, activeColor, closeness)!;
+    final scale = reduceMotion ? 1.0 : (1.0 + closeness * 0.08);
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Transform.scale(
+            scale: scale,
+            child: Stack(
+              clipBehavior: Clip.none,
+              children: [
+                Icon(
+                  closeness > 0.5 ? item.activeIcon : item.icon,
+                  size: 20.5,
+                  color: color,
+                ),
+                if (item.badgeCount > 0)
+                  Positioned(
+                    right: -8,
+                    top: -4,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 4,
+                        vertical: 1,
+                      ),
+                      constraints: const BoxConstraints(minWidth: 15),
+                      decoration: BoxDecoration(
+                        color: badgeBg,
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Text(
+                        item.badgeCount > 99 ? '99+' : '${item.badgeCount}',
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 9,
+                          fontWeight: FontWeight.w700,
+                          height: 1.1,
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            item.label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 10.2,
+              fontWeight: closeness > 0.5 ? FontWeight.w600 : FontWeight.w500,
+              color: color,
+              letterSpacing: -0.1,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 120fps fluid cross-glide tab viewport:
+/// - Caches per-tab RepaintBoundary widgets so AnimatedBuilder never rebuilds tab subtrees.
+/// - Zero Transform/FadeTransition compositor layers when at rest (!transitioning).
+class SmoothTabStack extends StatefulWidget {
+  final int index;
+  final List<Widget> children;
+
+  const SmoothTabStack({
+    super.key,
+    required this.index,
+    required this.children,
+  });
+
+  @override
+  State<SmoothTabStack> createState() => _SmoothTabStackState();
+}
+
+class _SmoothTabStackState extends State<SmoothTabStack>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _ctrl = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 280),
+    value: 1.0,
+  )..addStatusListener((status) {
+      if (status == AnimationStatus.completed && _prevIndex != null) {
+        if (mounted) setState(() => _prevIndex = null);
+      }
+    });
+
+  int? _prevIndex;
+  int _direction = 1;
+  late final Set<int> _mountedTabs = {widget.index};
+  late List<Widget> _cachedPages = _wrapChildren(widget.children);
+
+  late final Animation<double> _inOpacity = _MappedAnim(
+    _ctrl,
+    (v) => (OasisMotion.fluidCurve.transform(v) * 1.45).clamp(0.0, 1.0),
+  );
+  late final Animation<double> _outOpacity = _MappedAnim(
+    _ctrl,
+    (v) => (1.0 - OasisMotion.fluidCurve.transform(v) * 1.25).clamp(0.0, 1.0),
+  );
+
+  List<Widget> _wrapChildren(List<Widget> children) => [
+        for (int i = 0; i < children.length; i++)
+          _mountedTabs.contains(i)
+              ? RepaintBoundary(child: children[i])
+              : const SizedBox.shrink(),
+      ];
+
+  @override
+  void didUpdateWidget(covariant SmoothTabStack oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final newlyMounted = _mountedTabs.add(widget.index);
+    if (newlyMounted || oldWidget.children.length != widget.children.length) {
+      _cachedPages = _wrapChildren(widget.children);
+    } else {
+      for (int i = 0; i < widget.children.length; i++) {
+        if (_mountedTabs.contains(i) &&
+            !identical(widget.children[i], oldWidget.children[i])) {
+          _cachedPages[i] = RepaintBoundary(child: widget.children[i]);
+        }
+      }
+    }
+    if (oldWidget.index != widget.index) {
+      final rm = OasisMotion.reduceMotion(context);
+      _ctrl.duration = rm
+          ? OasisMotion.reducedFadeDuration
+          : const Duration(milliseconds: 280);
+      _prevIndex = oldWidget.index;
+      _direction = widget.index > oldWidget.index ? 1 : -1;
+      _ctrl.forward(from: 0.0);
+    }
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final rm = OasisMotion.reduceMotion(context);
+
+    return LayoutBuilder(
+      builder: (_, constraints) {
+        final w = constraints.maxWidth;
+        return AnimatedBuilder(
+          animation: _ctrl,
+          builder: (_, __) {
+            final t = OasisMotion.fluidCurve.transform(_ctrl.value);
+            final transitioning = _prevIndex != null && _ctrl.value < 1.0;
+
+            return Stack(
+              fit: StackFit.expand,
+              clipBehavior: Clip.hardEdge,
+              children: [
+                for (int i = 0; i < _cachedPages.length; i++)
+                  _buildSlot(i, _cachedPages[i], w, t, transitioning, rm),
+              ],
+            );
+          },
+        );
+      },
+    );
+  }
+
+  Widget _buildSlot(
+    int i,
+    Widget page,
+    double width,
+    double t,
+    bool transitioning,
+    bool reduceMotion,
+  ) {
+    final isCurrent = i == widget.index;
+    final isOutgoing = transitioning && i == _prevIndex;
+    final visible = isCurrent || isOutgoing;
+
+    if (!transitioning) {
+      return Offstage(
+        offstage: !isCurrent,
+        child: TickerMode(
+          enabled: isCurrent,
+          child: page,
+        ),
+      );
+    }
+
+    double dx = 0.0;
+    double scale = 1.0;
+    Animation<double> opacity = kAlwaysCompleteAnimation;
+
+    if (isCurrent) {
+      dx = reduceMotion ? 0.0 : _direction * width * 0.18 * (1.0 - t);
+      scale = reduceMotion ? 1.0 : (0.982 + 0.018 * t);
+      opacity = _inOpacity;
+    } else if (isOutgoing) {
+      dx = reduceMotion ? 0.0 : -_direction * width * 0.12 * t;
+      scale = reduceMotion ? 1.0 : (1.0 - 0.018 * t);
+      opacity = _outOpacity;
+    }
+
+    return Offstage(
+      offstage: !visible,
+      child: TickerMode(
+        enabled: visible,
+        child: IgnorePointer(
+          ignoring: !isCurrent,
+          child: Transform.translate(
+            offset: Offset(dx, 0),
+            child: Transform.scale(
+              scale: scale,
+              alignment: Alignment.center,
+              child: FadeTransition(opacity: opacity, child: page),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _MappedAnim extends Animation<double> {
+  final Animation<double> _parent;
+  final double Function(double) _map;
+
+  _MappedAnim(this._parent, this._map);
+
+  @override
+  void addListener(VoidCallback listener) => _parent.addListener(listener);
+  @override
+  void removeListener(VoidCallback listener) => _parent.removeListener(listener);
+  @override
+  void addStatusListener(AnimationStatusListener listener) =>
+      _parent.addStatusListener(listener);
+  @override
+  void removeStatusListener(AnimationStatusListener listener) =>
+      _parent.removeStatusListener(listener);
+  @override
+  AnimationStatus get status => _parent.status;
+  @override
+  double get value => _map(_parent.value);
+}

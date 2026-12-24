@@ -1,0 +1,20 @@
+[Unit]
+Description=Oasis Control Plane Server
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=oasis
+Group=oasis
+EnvironmentFile=/etc/oasis/server.env
+ExecStart=/opt/oasis/current/bin/oasis-server serve
+Restart=always
+RestartSec=3
+TimeoutStopSec=25
+LimitNOFILE=65536
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,656 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:dio/dio.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:oasis_mobile/api/generated/oasis_api.dart';
+import 'package:oasis_mobile/core/clock/server_clock_provider.dart';
+import 'package:oasis_mobile/core/network/api_client.dart';
+import 'package:oasis_mobile/core/providers.dart';
+import 'package:oasis_mobile/core/push/push_service.dart';
+import 'package:oasis_mobile/core/storage/secure_store.dart';
+import 'package:oasis_mobile/core/theme.dart';
+import 'package:oasis_mobile/features/alerts/alerts_page.dart';
+import 'package:oasis_mobile/features/fleet/fleet_model.dart';
+import 'package:oasis_mobile/features/machine/machine_detail_page.dart';
+import 'package:oasis_mobile/main.dart';
+import 'package:oasis_mobile/widgets/oasis_glass_motion.dart';
+import 'package:oasis_mobile/widgets/oasis_push_banner.dart';
+
+class _FakeSecureStore extends SecureStore {
+  final List<ServerProfile> servers;
+  String? activeId;
+
+  _FakeSecureStore({this.servers = const [], this.activeId});
+
+  @override
+  Future<List<ServerProfile>> loadServers() async => servers;
+
+  @override
+  Future<void> saveServers(List<ServerProfile> servers) async {}
+
+  @override
+  Future<String?> getActiveServerId() async => activeId;
+
+  @override
+  Future<void> setActiveServerId(String id) async {
+    activeId = id;
+  }
+}
+
+class _FakeFleetNotifier extends FleetNotifier {
+  final List<MachineSummary> initial;
+  _FakeFleetNotifier(this.initial);
+
+  @override
+  Future<List<MachineSummary>> build() async => initial;
+}
+
+void main() {
+  final fixedNow = DateTime.utc(2026, 12, 23, 8, 0, 0);
+
+  final rtxMachine = MachineSummary(
+    id: 'wsl-3070ti',
+    farmId: 'farm-1',
+    name: 'wsl-rig-01',
+    host: '127.0.0.1',
+    groupName: 'WSL2',
+    online: true,
+    offlineReason: '',
+    agentVersion: '2.0.0',
+    sensorCount: 0,
+    hardware: const {
+      'board': 'WSL2 Virtual Board',
+      'bios': 'UEFI',
+      'os': 'Ubuntu 24.04 LTS',
+      'kernel': '6.18.33.2-microsoft-standard-WSL2',
+      'cpu': {
+        'model': 'AMD Ryzen 9 7950X 16-Core Processor',
+        'logical_cpus': 32,
+        'aes': true,
+      },
+      'gpus': [
+        {
+          'id': 'gpu-0',
+          'bus': 1,
+          'bus_id': '01:00.0',
+          'vendor': 'nvidia',
+          'sub_vendor': 'Colorful',
+          'model': 'NVIDIA GeForce RTX 3070 Ti',
+          'vram_mb': 8192,
+          'mem_type': 'GDDR6X',
+          'vbios': '94.04.5a.40.4d',
+          'power_min_w': 100,
+          'power_default_w': 290,
+          'power_max_w': 310,
+        },
+      ],
+      'gpu_drivers': {'nvidia': '610.62'},
+      'nics': [
+        {'address': '172.18.98.206', 'mac': '00:15:5d:01:02:03'},
+      ],
+    },
+    system: const {
+      'uptime_sec': 7200,
+      'logical_cpus': 32,
+      'gpus': [
+        {
+          'id': 'gpu-0',
+          'bus': 1,
+          'temp_c': 43,
+          'fan_pct': 32,
+          'power_w': 80.99,
+          'core_mhz': 1770,
+          'mem_mhz': 9501,
+        },
+      ],
+    },
+  );
+
+  group('fleet_model telemetry derivation & formatting', () {
+    test('merges 8-GPU CMP 170HX static metadata, PCI bus hashrates, power & drivers', () {
+      final hwGpus = List.generate(
+        8,
+        (i) => {
+          'id': 'gpu-$i',
+          'bus': i + 1,
+          'bus_id': '${(i + 1).toRadixString(16).padLeft(2, '0')}:00.0',
+          'vendor': 'nvidia',
+          'sub_vendor': 'NVIDIA',
+          'model': 'GA100 [CMP 170HX 8GB]',
+          'vbios': '92.00.6D.00.0A',
+          'mem_type': 'HBM2',
+          'mem_vendor': 'Hynix',
+          'vram_mb': 65536,
+          'power_min_w': 100,
+          'power_default_w': 250,
+          'power_max_w': 300,
+        },
+      );
+
+      final sysGpus = List.generate(
+        8,
+        (i) => {
+          'id': 'gpu-$i',
+          'bus': i + 1,
+          'temp_c': i == 7 ? 86 : 62 + i,
+          'fan_pct': 70,
+          'power_w': 180.0,
+          'core_mhz': 150,
+          'mem_mhz': 0,
+        },
+      );
+
+      final machine = MachineSummary(
+        id: 'rig-001',
+        farmId: 'farm-1',
+        name: '001',
+        host: '192.168.1.68',
+        groupName: '5700',
+        online: true,
+        offlineReason: '',
+        agentVersion: '0.6-229',
+        sensorCount: 0,
+        policy: const {'gpu_temp_limit_c': 85},
+        hardware: {
+          'board': 'AI-8PLUS INTEL',
+          'bios': '5.11 07/12/2024',
+          'os': 'linux',
+          'kernel': '6.10.0-hiveos #14',
+          'cpu': {
+            'model': 'Intel(R) Xeon(R) CPU E5-2676 v3 @ 2.40GHz',
+            'logical_cpus': 48,
+            'aes': true,
+          },
+          'gpus': hwGpus,
+          'gpu_drivers': {'nvidia': '610.43.03'},
+          'nics': [
+            {'address': '192.168.1.68', 'mac': '22:02:4d:07:94:a3'},
+            {'address': '127.0.0.1', 'mac': '00:00:00:00:00:00'},
+          ],
+        },
+        system: {
+          'cpu_power_w': 65.0,
+          'cpu_temp_c': 54.0,
+          'logical_cpus': 48,
+          'gpus': sysGpus,
+          'gpu_drivers': {'amd': '5.7.3'},
+          'addresses': ['172.17.0.1'],
+        },
+        mining: [
+          {
+            'instance': 'default',
+            'miner_name': 'srbminer_custom',
+            'phase': 'running',
+            'desired': 'running',
+            'process_alive': true,
+            'stats': {
+              'connected': true,
+              'uptime_sec': 3665,
+              'hashrate_hs': 8000.0,
+              'coin': 'prl',
+              'algorithm': 'pyrinhash',
+              'gpu_hs': List.generate(8, (i) => {'bus': i + 1, 'hs': 1000.0 + i * 10}),
+            },
+          },
+        ],
+      );
+
+      final derived = deriveMachine(machine, fixedNow);
+      expect(derived.gpus.length, 8);
+      expect(derived.gpus[0].busId, '01:00.0');
+      expect(derived.gpus[0].subLabel, contains('PL 100 W, 250 W, 300 W'));
+      expect(derived.gpus[3].hashrateHS, 1030.0);
+      expect(derived.gpus[7].level, TempLevel.crit);
+      expect(derived.powerW, 8 * 180.0 + 65.0);
+      expect(derived.localIps, ['192.168.1.68', '172.17.0.1']);
+      expect(derived.macAddrs, ['22:02:4d:07:94:a3']);
+
+      final summary = computeFarmSummary([derived], ratePerKwh: 0.5);
+      expect(summary.totalGpus, 8);
+      expect(summary.hotGpus, 1);
+      expect(summary.totalPowerW, 1505.0);
+      expect(summary.dailyCostCny, closeTo((1505.0 / 1000.0) * 24.0 * 0.5, 0.0001));
+    });
+
+    test('FarmModel reads electricity_price_kwh from backend response', () {
+      final f = FarmModel.fromJson({
+        'id': 'f1',
+        'name': '默认矿场',
+        'farm_hash': 'abc',
+        'electricity_price_kwh': 0.72,
+      });
+      expect(f.electricityPrice, 0.72);
+    });
+  });
+
+  group('V1 flat Oasis console UI tests', () {
+    testWidgets('5-tab OasisShell switches cleanly at 360x780 and 840x900', (tester) async {
+      for (final size in const [Size(360, 780), Size(840, 900)]) {
+        await tester.binding.setSurfaceSize(size);
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        int current = 0;
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              serverClockProvider.overrideWith((ref) => Stream.value(fixedNow)),
+              fleetProvider.overrideWith(() => _FakeFleetNotifier([rtxMachine])),
+              farmsProvider.overrideWith((ref) async => const []),
+              flightSheetsProvider.overrideWith((ref) async => const []),
+              walletsProvider.overrideWith((ref) async => const []),
+              alertDeliveriesProvider.overrideWith((ref) async => const []),
+            ],
+            child: MaterialApp(
+              theme: OasisTheme.dark(),
+              home: StatefulBuilder(
+                builder: (_, setState) => OasisShell(
+                  tab: current,
+                  issueCount: 0,
+                  onSelectTab: (i) => setState(() => current = i),
+                  onSwitchServer: () {},
+                ),
+              ),
+            ),
+          ),
+        );
+
+        await tester.pumpAndSettle();
+        expect(find.text('矿场总览'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+
+        await tester.tap(find.text('矿机').last);
+        await tester.pumpAndSettle();
+        expect(find.text('wsl-rig-01'), findsOneWidget);
+
+        await tester.tap(find.text('飞行表').last);
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('通知').last);
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('更多').last);
+        await tester.pumpAndSettle();
+        expect(find.text('日程调度'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      }
+    });
+
+    testWidgets('MachineDetailPage renders real RTX 3070 Ti specs and 6 tabs', (tester) async {
+      await tester.binding.setSurfaceSize(const Size(430, 960));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            serverClockProvider.overrideWith((ref) => Stream.value(fixedNow)),
+            machineDetailProvider('wsl-3070ti').overrideWith((ref) async => rtxMachine),
+            ocTemplatesProvider('farm-1').overrideWith((ref) async => const []),
+            machineMessagesProvider('wsl-3070ti').overrideWith((ref) async => const []),
+            bmcSensorsProvider('wsl-3070ti').overrideWith((ref) async => const []),
+            biosSnapshotProvider('wsl-3070ti').overrideWith((ref) async => null),
+          ],
+          child: MaterialApp(
+            theme: OasisTheme.dark(),
+            home: const MachineDetailPage(machineId: 'wsl-3070ti'),
+          ),
+        ),
+      );
+
+      await tester.pumpAndSettle();
+      expect(find.text('NVIDIA GeForce RTX 3070 Ti'), findsOneWidget);
+      expect(find.text('01:00.0'), findsOneWidget);
+      expect(find.textContaining('8192 MB'), findsOneWidget);
+      expect(find.textContaining('Colorful'), findsOneWidget);
+      expect(find.textContaining('GDDR6X'), findsOneWidget);
+      expect(find.textContaining('94.04.5a.40.4d'), findsOneWidget);
+      expect(find.textContaining('PL 100 W, 290 W, 310 W'), findsOneWidget);
+      expect(find.textContaining('N 610.62'), findsOneWidget);
+
+      await tester.scrollUntilVisible(
+        find.text('AES加密'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.text('AES加密'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('showOasisPushBanner renders flat V1 banner and dismisses on tap', (tester) async {
+      var tapped = false;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: OasisTheme.dark(),
+          home: Scaffold(
+            body: Builder(
+              builder: (ctx) => Center(
+                child: ElevatedButton(
+                  onPressed: () => showOasisPushBanner(
+                    ctx,
+                    payload: const OasisPushPayload(
+                      event: 'overheat',
+                      title: 'GPU 温度告警',
+                      body: 'rig-01 GPU0 达到 88°C',
+                      route: '/machines/rig-01',
+                    ),
+                    onTap: () => tapped = true,
+                  ),
+                  child: const Text('Trigger Banner'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('Trigger Banner'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+
+      expect(find.text('高温告警'), findsOneWidget);
+      expect(find.text('GPU 温度告警'), findsOneWidget);
+
+      await tester.tap(find.text('GPU 温度告警'));
+      await tester.pumpAndSettle();
+
+      expect(tapped, isTrue);
+      expect(find.text('GPU 温度告警'), findsNothing);
+    });
+
+    testWidgets('showOasisBottomSheet + OasisDepthBackdrop open and dismiss cleanly', (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: OasisTheme.dark(),
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context).copyWith(disableAnimations: true),
+            child: child!,
+          ),
+          home: OasisDepthBackdrop(
+            child: Scaffold(
+              body: Builder(
+                builder: (ctx) => Center(
+                  child: ElevatedButton(
+                    onPressed: () => showOasisBottomSheet<void>(
+                      context: ctx,
+                      builder: (sheetCtx) => GlassBottomSheetShell(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Text('Glass Sheet Body'),
+                            TextButton(
+                              onPressed: () => Navigator.of(sheetCtx).pop(),
+                              child: const Text('Dismiss Sheet'),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    child: const Text('Open Glass Sheet'),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('Open Glass Sheet'));
+      await tester.pumpAndSettle();
+      expect(find.text('Glass Sheet Body'), findsOneWidget);
+
+      await tester.tap(find.text('Dismiss Sheet'));
+      await tester.pumpAndSettle();
+      expect(find.text('Glass Sheet Body'), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    test('ServerListNotifier restores saved active server cleanly', () async {
+      final store = _FakeSecureStore(
+        servers: const [
+          ServerProfile(id: 's1', name: 'Primary', baseUrl: 'https://a.local'),
+          ServerProfile(id: 's2', name: 'Backup', baseUrl: 'https://b.local'),
+        ],
+        activeId: 's2',
+      );
+      final container = ProviderContainer(
+        overrides: [secureStoreProvider.overrideWithValue(store)],
+      );
+      addTearDown(container.dispose);
+
+      final list = await container.read(serverListProvider.future);
+      expect(list.length, 2);
+      expect(container.read(activeServerIdProvider), 's2');
+      expect(container.read(activeServerProvider)?.name, 'Backup');
+    });
+
+    test('AlertDeliveryModel parses rich payload & PushService deduplicates IDs', () {
+      final d = AlertDeliveryModel.fromJson({
+        'id': 'del-1',
+        'code': 'machine.offline',
+        'platform': 'stream',
+        'status': 'sent',
+        'machine_ids': ['m-1'],
+        'payload': {
+          'title': '矿机 wsl-rig-01 已离线',
+          'body': '最后在线 23:10 · 点击查看详情',
+          'route': '/machines/m-1',
+        },
+        'created_at': '2026-12-23T15:10:00Z',
+      });
+      expect(d.eventKind, 'offline');
+      expect(d.title, '矿机 wsl-rig-01 已离线');
+      expect(d.body, contains('最后在线 23:10'));
+      expect(d.route, '/machines/m-1');
+
+      PushService.instance.resetForTest();
+      expect(PushService.instance.markSeen('del-1'), isTrue);
+      expect(PushService.instance.markSeen('del-1'), isFalse);
+      expect(PushService.instance.markSeen('del-2'), isTrue);
+    });
+
+    test('AlertChannelsModel parses server APNs/FCM readiness and masked devices', () {
+      final ch = AlertChannelsModel.fromJson({
+        'apns_configured': true,
+        'apns_bundle_id': 'ops.oasis.oasisMobile',
+        'fcm_configured': true,
+        'fcm_project_id': 'oasis-prod',
+        'proxy_configured': true,
+        'registered_devices': [
+          {
+            'platform': 'android',
+            'apns_sandbox': false,
+            'token_prefix': 'fcm12345...',
+          },
+        ],
+      });
+      expect(ch.apnsConfigured, isTrue);
+      expect(ch.apnsBundleId, 'ops.oasis.oasisMobile');
+      expect(ch.fcmConfigured, isTrue);
+      expect(ch.fcmProjectId, 'oasis-prod');
+      expect(ch.proxyConfigured, isTrue);
+      expect(ch.registeredDevices.single.tokenPrefix, 'fcm12345...');
+    });
+
+    testWidgets('AlertsPage displays channel status pills and rich alert rows', (tester) async {
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            sseConnectedProvider.overrideWith((ref) => true),
+            alertChannelsProvider.overrideWith(
+              (ref) async => const AlertChannelsModel(
+                apnsConfigured: true,
+                fcmConfigured: true,
+                proxyConfigured: false,
+                registeredDevices: [
+                  RegisteredPushDeviceModel(
+                    platform: 'android',
+                    apnsSandbox: false,
+                    tokenPrefix: 'abc12345...',
+                  ),
+                ],
+              ),
+            ),
+            alertDeliveriesProvider.overrideWith(
+              (ref) async => const [
+                AlertDeliveryModel(
+                  id: 'd1',
+                  code: 'alert.test',
+                  platform: 'stream',
+                  status: 'sent',
+                  machineCount: 0,
+                  payload: {
+                    'title': 'Oasis 测试推送',
+                    'body': '推送链路已连通。',
+                    'route': '/alerts',
+                  },
+                  createdAt: '2026-12-23T15:12:00Z',
+                ),
+              ],
+            ),
+          ],
+          child: MaterialApp(
+            theme: OasisTheme.dark(),
+            home: const AlertsPage(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('SSE 实时'), findsOneWidget);
+      expect(find.text('FCM 已配'), findsOneWidget);
+      expect(find.text('APNs 已配'), findsOneWidget);
+      expect(find.text('云设备 1'), findsOneWidget);
+      expect(find.text('服务端测试'), findsOneWidget);
+      expect(find.text('通知栏测试'), findsOneWidget);
+      expect(find.text('Oasis 测试推送'), findsOneWidget);
+      expect(find.text('推送链路已连通。'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  });
+
+  group('buildOasisDio persistent session refresh', () {
+    test('network error / 503 during refresh preserves login session', () async {
+      var expiredCalls = 0;
+      final dio = buildOasisDio(
+        baseUrl: 'http://test.local',
+        getAccessToken: () => 'old-access',
+        getRefreshToken: () => 'refresh-1',
+        onTokensUpdated: (_, __) async {},
+        onServerTime: (_) {},
+        onSessionExpired: () async => expiredCalls++,
+        httpClientAdapter: _StubAdapter((opts) async => _jsonResp(401, {'detail': 'expired'})),
+        refreshHttpClientAdapter: _StubAdapter((opts) async => _jsonResp(503, {'detail': 'down'})),
+      );
+
+      await expectLater(dio.get('/api/v1/telemetry'), throwsA(isA<DioException>()));
+      expect(expiredCalls, 0);
+
+      // Network timeout also preserves session.
+      final dioNet = buildOasisDio(
+        baseUrl: 'http://test.local',
+        getAccessToken: () => 'old-access',
+        getRefreshToken: () => 'refresh-1',
+        onTokensUpdated: (_, __) async {},
+        onServerTime: (_) {},
+        onSessionExpired: () async => expiredCalls++,
+        httpClientAdapter: _StubAdapter((opts) async => _jsonResp(401, {'detail': 'expired'})),
+        refreshHttpClientAdapter: _StubAdapter((opts) async {
+          throw DioException.connectionTimeout(
+            timeout: const Duration(seconds: 1),
+            requestOptions: opts,
+          );
+        }),
+      );
+      await expectLater(dioNet.get('/api/v1/telemetry'), throwsA(isA<DioException>()));
+      expect(expiredCalls, 0);
+    });
+
+    test('explicit 401 from refresh clears login session', () async {
+      var expiredCalls = 0;
+      final dio = buildOasisDio(
+        baseUrl: 'http://test.local',
+        getAccessToken: () => 'old-access',
+        getRefreshToken: () => 'revoked-refresh',
+        onTokensUpdated: (_, __) async {},
+        onServerTime: (_) {},
+        onSessionExpired: () async => expiredCalls++,
+        httpClientAdapter: _StubAdapter((opts) async => _jsonResp(401, {'detail': 'expired'})),
+        refreshHttpClientAdapter: _StubAdapter((opts) async => _jsonResp(401, {'detail': 'revoked'})),
+      );
+
+      await expectLater(dio.get('/api/v1/telemetry'), throwsA(isA<DioException>()));
+      expect(expiredCalls, 1);
+    });
+
+    test('concurrent 401 requests trigger ONLY ONE refresh and both succeed', () async {
+      var access = 'old-access';
+      var refresh = 'refresh-1';
+      var refreshCalls = 0;
+      var expiredCalls = 0;
+
+      final dio = buildOasisDio(
+        baseUrl: 'http://test.local',
+        getAccessToken: () => access,
+        getRefreshToken: () => refresh,
+        onTokensUpdated: (a, r) async {
+          access = a;
+          refresh = r;
+        },
+        onServerTime: (_) {},
+        onSessionExpired: () async => expiredCalls++,
+        httpClientAdapter: _StubAdapter((opts) async {
+          if (opts.headers['Authorization'] == 'Bearer new-access') {
+            return _jsonResp(200, {'ok': true, 'path': opts.path});
+          }
+          await Future<void>.delayed(const Duration(milliseconds: 20));
+          return _jsonResp(401, {'detail': 'expired'});
+        }),
+        refreshHttpClientAdapter: _StubAdapter((opts) async {
+          refreshCalls++;
+          await Future<void>.delayed(const Duration(milliseconds: 20));
+          return _jsonResp(200, {
+            'access_token': 'new-access',
+            'refresh_token': 'refresh-2',
+          });
+        }),
+      );
+
+      final results = await Future.wait([
+        dio.get('/api/v1/a'),
+        dio.get('/api/v1/b'),
+      ]);
+      expect(results[0].statusCode, 200);
+      expect(results[1].statusCode, 200);
+      expect(refreshCalls, 1);
+      expect(expiredCalls, 0);
+      expect(access, 'new-access');
+      expect(refresh, 'refresh-2');
+    });
+  });
+}
+
+ResponseBody _jsonResp(int status, Map<String, dynamic> body) =>
+    ResponseBody.fromBytes(
+      Uint8List.fromList(utf8.encode(jsonEncode(body))),
+      status,
+      headers: {
+        Headers.contentTypeHeader: ['application/json'],
+      },
+    );
+
+class _StubAdapter implements HttpClientAdapter {
+  _StubAdapter(this._handler);
+  final Future<ResponseBody> Function(RequestOptions options) _handler;
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) =>
+      _handler(options);
+
+  @override
+  void close({bool force = false}) {}
+}

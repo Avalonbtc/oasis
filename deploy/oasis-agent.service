@@ -1,0 +1,18 @@
+[Unit]
+Description=Oasis Agent
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/opt/oasis/bin/oasis-agent run
+Restart=always
+RestartSec=2
+KillMode=process
+OOMScoreAdjust=-500
+LimitCORE=0
+LimitNOFILE=65536
+TasksMax=512
+
+[Install]
+WantedBy=multi-user.target

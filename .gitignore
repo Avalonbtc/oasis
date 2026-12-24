@@ -1,0 +1,49 @@
+# Build artifacts
+bin/
+*.exe
+*.test
+*.tar.gz
+*.log
+coverage.out
+
+# Local environment & secrets
+.env
+.env.*
+!.env.example
+server.env
+agent.json
+master.key
+*.pem
+*.key
+*.p8
+*.p12
+*.jks
+*.keystore
+**/google-services.json
+**/GoogleService-Info.plist
+
+# Frontend build outputs
+apps/web/dist/
+apps/web/dist.next/
+apps/web/node_modules/
+
+# Mobile build outputs & local-machine generated files
+apps/mobile/build/
+apps/mobile/.dart_tool/
+apps/mobile/.flutter-plugins
+apps/mobile/.flutter-plugins-dependencies
+apps/mobile/android/local.properties
+apps/mobile/android/key.properties
+apps/mobile/android/.gradle/
+apps/mobile/android/.kotlin/
+apps/mobile/android/build/
+apps/mobile/ios/Flutter/Generated.xcconfig
+apps/mobile/ios/Flutter/flutter_export_environment.sh
+apps/mobile/ios/Flutter/ephemeral/
+apps/mobile/ios/Pods/
+
+# OS / editor noise
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

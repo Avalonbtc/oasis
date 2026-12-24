@@ -1,0 +1,303 @@
+.hive-shell {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-canvas);
+}
+
+.oasis-topbar {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  height: 44px;
+  background: var(--bg-topbar);
+  display: flex;
+  align-items: center;
+}
+
+.oasis-topbar-inner {
+  width: 100%;
+  max-width: 1560px;
+  margin: 0 auto;
+  padding: 0 28px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.oasis-crumb {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.oasis-brand-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: transparent;
+  border: none;
+  padding: 0;
+  color: var(--text-primary);
+  cursor: pointer;
+}
+
+.oasis-crumb-sep {
+  color: #5b6470;
+  font-size: 14px;
+  user-select: none;
+}
+
+.hive-crumb-select {
+  appearance: none;
+  -webkit-appearance: none;
+  background: transparent;
+  border: none;
+  color: #cfd6df;
+  font-size: 13px;
+  font-weight: 400;
+  padding: 4px 16px 4px 2px;
+  cursor: pointer;
+  outline: none;
+  max-width: 220px;
+  background-image: linear-gradient(45deg, transparent 50%, #7c8694 50%), linear-gradient(135deg, #7c8694 50%, transparent 50%);
+  background-position: calc(100% - 7px) calc(50% - 2px), calc(100% - 3px) calc(50% - 2px);
+  background-size: 4px 4px, 4px 4px;
+  background-repeat: no-repeat;
+}
+
+.hive-crumb-select:hover {
+  color: #ffffff;
+}
+
+.hive-crumb-select option {
+  background: var(--bg-surface);
+  color: var(--text-primary);
+}
+
+.oasis-top-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.topbar-icon-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 28px;
+  min-width: 28px;
+  padding: 0 5px;
+  border-radius: 3px;
+  border: none;
+  background: transparent;
+  color: #d6dce4;
+  font-size: 11.5px;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.1s ease, color 0.1s ease;
+}
+
+.topbar-icon-btn:hover:not(:disabled) {
+  background: #232830;
+  color: #ffffff;
+}
+
+.topbar-icon-btn:disabled {
+  opacity: 0.38;
+  cursor: not-allowed;
+}
+
+.topbar-add-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  margin-right: 4px;
+  border-radius: 2px;
+  border: none;
+  background: #e6ebf1;
+  color: #14171c;
+  cursor: pointer;
+  transition: background 0.1s ease;
+}
+
+.topbar-add-btn:hover {
+  background: #ffffff;
+}
+
+.topbar-temp-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 26px;
+  padding: 0 6px;
+  border: none;
+  border-radius: 3px;
+  background: transparent;
+  color: #cfd6df;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.topbar-temp-btn:hover {
+  background: #232830;
+  color: #ffffff;
+}
+
+.topbar-temp-btn.bad {
+  color: var(--danger);
+}
+
+.icon-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 28px;
+  min-width: 28px;
+  padding: 0 6px;
+  border-radius: 3px;
+  border: none;
+  background: transparent;
+  color: #b9c2ce;
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.1s ease, color 0.1s ease;
+}
+
+.icon-btn:hover:not(:disabled) {
+  background: var(--bg-elevated);
+  color: #ffffff;
+}
+
+.icon-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.oasis-user-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 6px;
+  margin-left: 10px;
+  border-radius: 3px;
+  border: none;
+  background: transparent;
+  color: #e6ebf1;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.oasis-user-btn:hover {
+  background: #232830;
+  color: #ffffff;
+}
+
+/* Floating HiveOS Farm Tabs sitting directly on #1b1f25 canvas BELOW KPI cards */
+.oasis-farm-tabs {
+  background: transparent;
+  overflow-x: auto;
+  scrollbar-width: none;
+  margin-top: 8px;
+}
+
+.oasis-farm-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.oasis-farm-tabs-inner {
+  width: 100%;
+  max-width: 1560px;
+  margin: 0 auto;
+  padding: 0 28px;
+  display: flex;
+  align-items: center;
+  gap: 22px;
+}
+
+.farm-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 36px;
+  padding: 0 1px;
+  border: none;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: #8b95a5;
+  font-size: 13.5px;
+  font-weight: 400;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color 0.12s ease, border-color 0.12s ease;
+}
+
+.farm-tab:hover {
+  color: #d7dde6;
+}
+
+.farm-tab.active {
+  color: #ffffff;
+  border-bottom-color: #ffffff;
+  font-weight: 500;
+}
+
+.tab-count {
+  font-size: 11px;
+  font-family: var(--font-mono);
+  color: #6b7480;
+}
+
+.farm-tab.active .tab-count {
+  color: #cfd6df;
+}
+
+.main-content {
+  width: 100%;
+  max-width: 1560px;
+  margin: 0 auto;
+  padding: 10px 28px 32px;
+  flex: 1;
+}
+
+.page-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 12px 0 14px;
+}
+
+.page-header h1 {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 600;
+}
+
+@media (max-width: 780px) {
+  .oasis-topbar-inner,
+  .oasis-farm-tabs-inner,
+  .main-content {
+    padding-left: 14px;
+    padding-right: 14px;
+  }
+  .oasis-crumb-sep.hide-sm {
+    display: none;
+  }
+  .hive-crumb-select {
+    max-width: 120px;
+  }
+}
