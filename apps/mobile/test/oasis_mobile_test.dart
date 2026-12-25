@@ -1,12 +1,14 @@
 import 'dart:convert';
-import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:oasis_mobile/api/generated/oasis_api.dart';
 import 'package:oasis_mobile/core/clock/server_clock_provider.dart';
+import 'package:oasis_mobile/core/native_nav_bridge.dart';
 import 'package:oasis_mobile/core/network/api_client.dart';
 import 'package:oasis_mobile/core/providers.dart';
 import 'package:oasis_mobile/core/push/push_service.dart';
@@ -811,6 +813,13 @@ void main() {
 
         expect(find.byType(GlassSideRail), findsOneWidget);
         expect(find.byType(GlassFloatingDock), findsNothing);
+        expect(
+          find.descendant(
+            of: find.byType(GlassSideRail),
+            matching: find.byType(GlisseGlassSurface),
+          ),
+          findsOneWidget,
+        );
         final rect = tester.getRect(find.byType(GlassSideRail));
         expect(rect.right, closeTo(430.0, 0.5));
         expect(rect.left, greaterThanOrEqualTo(340.0));
@@ -959,6 +968,13 @@ void main() {
         final backRailRect = tester.getRect(find.byType(GlassSubPageBackRail));
         expect(backRailRect.right, closeTo(430.0, 0.5));
         expect(backRailRect.left, greaterThanOrEqualTo(340.0));
+        expect(
+          find.descendant(
+            of: find.byType(GlassSubPageBackRail),
+            matching: find.byType(GlisseGlassSurface),
+          ),
+          findsOneWidget,
+        );
         expect(find.byKey(const Key('duo_back_button')), findsOneWidget);
         expect(tester.takeException(), isNull);
 
@@ -986,6 +1002,13 @@ void main() {
 
         expect(find.byType(GlassSideRail), findsOneWidget);
         expect(find.byType(GlassFloatingDock), findsNothing);
+        expect(
+          find.descendant(
+            of: find.byType(GlassSideRail),
+            matching: find.byType(GlisseGlassSurface),
+          ),
+          findsOneWidget,
+        );
         final rect = tester.getRect(find.byType(GlassSideRail));
         expect(rect.left, closeTo(0.0, 0.5));
         expect(rect.right, lessThanOrEqualTo(90.0));
@@ -1018,6 +1041,153 @@ void main() {
           );
         }
         expect(tester.takeException(), isNull);
+      },
+    );
+  });
+
+  group('NativeNavBridge regression guards', () {
+    const channel = MethodChannel('ops.oasis.oasis_mobile/native_nav');
+
+    setUp(() {
+      NativeNavBridge.instance.resetForTest();
+    });
+
+    tearDown(() {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, null);
+      NativeNavBridge.instance.resetForTest();
+    });
+
+    testWidgets(
+      'onNativeTabSelected switches tab without echoing setTab back to native',
+      variant: const TargetPlatformVariant(<TargetPlatform>{TargetPlatform.iOS}),
+      (tester) async {
+        final calls = <MethodCall>[];
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(channel, (call) async {
+          calls.add(call);
+          if (call.method == 'isSupported') return true;
+          return null;
+        });
+
+        int? selectedTab;
+        var popCount = 0;
+        await NativeNavBridge.instance.init(
+          onTabSelected: (idx) => selectedTab = idx,
+          onNativePop: () => popCount++,
+        );
+        calls.clear();
+
+        // Simulate native tab selection callback from UIKit.
+        final encoded = const StandardMethodCodec().encodeMethodCall(
+          const MethodCall('onNativeTabSelected', 2),
+        );
+        await TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .handlePlatformMessage(channel.name, encoded, (_) {});
+        await tester.pump();
+
+        expect(selectedTab, 2);
+        expect(
+          calls.where((c) => c.method == 'setTab'),
+          isEmpty,
+          reason: 'onNativeTabSelected must not echo setTab back to native',
+        );
+
+        // Calling setTab with the same index already set by native is a no-op.
+        await NativeNavBridge.instance.setTab(2);
+        expect(calls.where((c) => c.method == 'setTab'), isEmpty);
+
+        // Multi-step native pop invokes callback the requested number of times.
+        final popMsg = const StandardMethodCodec().encodeMethodCall(
+          const MethodCall('onNativePop', 2),
+        );
+        await TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .handlePlatformMessage(channel.name, popMsg, (_) {});
+        expect(popCount, 2);
+      },
+    );
+
+    testWidgets(
+      'setTab deduplicates consecutive identical indices',
+      variant: const TargetPlatformVariant(<TargetPlatform>{TargetPlatform.iOS}),
+      (tester) async {
+      final calls = <MethodCall>[];
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, (call) async {
+        calls.add(call);
+        if (call.method == 'isSupported') return true;
+        return null;
+      });
+
+      await NativeNavBridge.instance.init(
+        onTabSelected: (_) {},
+        onNativePop: () {},
+      );
+      calls.clear();
+
+      await NativeNavBridge.instance.setTab(1);
+      await NativeNavBridge.instance.setTab(1);
+      await NativeNavBridge.instance.setTab(3);
+      await NativeNavBridge.instance.setTab(3);
+
+      expect(
+        calls.where((c) => c.method == 'setTab').map((c) => c.arguments).toList(),
+        [1, 3],
+      );
+    });
+
+    testWidgets(
+      'OasisNativeNavObserver syncs PageRoute depth and ignores dialogs/sheets',
+      variant: const TargetPlatformVariant(<TargetPlatform>{TargetPlatform.iOS}),
+      (tester) async {
+        final depthCalls = <int>[];
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(channel, (call) async {
+          if (call.method == 'isSupported') return true;
+          if (call.method == 'setNavDepth') {
+            depthCalls.add((call.arguments as num).toInt());
+          }
+          return null;
+        });
+
+        await NativeNavBridge.instance.init(
+          onTabSelected: (_) {},
+          onNativePop: () {},
+        );
+        depthCalls.clear();
+
+        final navKey = GlobalKey<NavigatorState>();
+        await tester.pumpWidget(
+          MaterialApp(
+            navigatorKey: navKey,
+            navigatorObservers: [OasisNativeNavObserver()],
+            home: const Scaffold(body: Text('Root')),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Opening and closing a dialog should NOT emit setNavDepth.
+        showDialog<void>(
+          context: navKey.currentContext!,
+          builder: (_) => const AlertDialog(title: Text('Dialog')),
+        );
+        await tester.pumpAndSettle();
+        navKey.currentState!.pop();
+        await tester.pumpAndSettle();
+        expect(depthCalls, isEmpty);
+
+        // Pushing a PageRoute increments depth to 1, popping decrements to 0.
+        navKey.currentState!.push(
+          MaterialPageRoute<void>(
+            builder: (_) => const Scaffold(body: Text('Subpage')),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(depthCalls, [1]);
+
+        navKey.currentState!.pop();
+        await tester.pumpAndSettle();
+        expect(depthCalls, [1, 0]);
       },
     );
   });

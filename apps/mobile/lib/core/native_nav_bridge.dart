@@ -28,6 +28,19 @@ class NativeNavBridge {
   String? _lastTheme;
   int? _lastNavDepth;
 
+  @visibleForTesting
+  void resetForTest() {
+    _initialized = false;
+    _onTabSelected = null;
+    _onNativePop = null;
+    _lastShellVisible = null;
+    _lastTab = null;
+    _lastBadge = null;
+    _lastTheme = null;
+    _lastNavDepth = null;
+    enabledNotifier.value = false;
+  }
+
   Future<void> init({
     required ValueChanged<int> onTabSelected,
     required VoidCallback onNativePop,
@@ -51,7 +64,11 @@ class NativeNavBridge {
           }
           break;
         case 'onNativePop':
-          _onNativePop?.call();
+          final raw = call.arguments;
+          final count = raw is num && raw.toInt() > 0 ? raw.toInt() : 1;
+          for (var i = 0; i < count; i++) {
+            _onNativePop?.call();
+          }
           break;
       }
       return null;

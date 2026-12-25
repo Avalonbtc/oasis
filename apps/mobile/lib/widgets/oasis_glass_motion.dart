@@ -1175,35 +1175,24 @@ class _GlassSideRailState extends State<GlassSideRail>
                 return SizedBox(
                   width: pillW,
                   height: math.min(constraints.maxHeight, groupH + innerVertPad),
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(pillW / 2),
-                      gradient: LinearGradient(
-                        begin: Alignment.topCenter,
-                        end: Alignment.bottomCenter,
-                        colors: c.dockShell,
+                  child: GlisseGlassSurface(
+                    radius: pillW / 2,
+                    blur: 18,
+                    saturate: 1.65,
+                    tintColors: c.dockShell,
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withAlpha(c.isDark ? 130 : 24),
+                        blurRadius: 22,
+                        offset: const Offset(0, 8),
+                        spreadRadius: -4,
                       ),
-                      border: Border.all(
-                        color: c.isDark
-                            ? Colors.white.withAlpha(46)
-                            : Colors.black.withAlpha(22),
-                        width: 0.9,
-                      ),
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.black.withAlpha(c.isDark ? 120 : 20),
-                          blurRadius: 18,
-                          offset: const Offset(0, 6),
-                          spreadRadius: -4,
-                        ),
-                      ],
+                    ],
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 4,
+                      vertical: innerVertPad / 2,
                     ),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 4,
-                        vertical: innerVertPad / 2,
-                      ),
-                      child: SingleChildScrollView(
+                    child: SingleChildScrollView(
                         physics: const BouncingScrollPhysics(),
                         child: SizedBox(
                           height: groupH,
@@ -1301,7 +1290,6 @@ class _GlassSideRailState extends State<GlassSideRail>
                             ),
                           ),
                         ),
-                      ),
                     ),
                   ),
                 );
@@ -1330,33 +1318,21 @@ class _GlassSideRailState extends State<GlassSideRail>
         child: RepaintBoundary(
           child: SizedBox(
             width: railW,
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(24),
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: c.dockShell,
+            child: GlisseGlassSurface(
+              radius: 24,
+              blur: 18,
+              saturate: 1.65,
+              tintColors: c.dockShell,
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withAlpha(c.isDark ? 130 : 24),
+                  blurRadius: 22,
+                  offset: const Offset(0, 8),
+                  spreadRadius: -4,
                 ),
-                border: Border.all(
-                  color: c.isDark
-                      ? Colors.white.withAlpha(46)
-                      : Colors.black.withAlpha(22),
-                  width: 0.9,
-                ),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withAlpha(c.isDark ? 120 : 20),
-                    blurRadius: 20,
-                    offset: const Offset(0, 6),
-                    spreadRadius: -4,
-                  ),
-                ],
-              ),
-              child: Padding(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 6, vertical: 14),
-                child: Column(
+              ],
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 14),
+              child: Column(
                   children: [
                     Padding(
                       padding: EdgeInsets.symmetric(
@@ -1494,7 +1470,6 @@ class _GlassSideRailState extends State<GlassSideRail>
                       ),
                     ),
                   ],
-                ),
               ),
             ),
           ),
@@ -1777,35 +1752,24 @@ class GlassSubPageBackRail extends StatelessWidget {
           child: RepaintBoundary(
             child: SizedBox(
               width: pillW,
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(pillW / 2),
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: c.dockShell,
+              child: GlisseGlassSurface(
+                radius: pillW / 2,
+                blur: 18,
+                saturate: 1.65,
+                tintColors: c.dockShell,
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withAlpha(c.isDark ? 130 : 24),
+                    blurRadius: 22,
+                    offset: const Offset(0, 8),
+                    spreadRadius: -4,
                   ),
-                  border: Border.all(
-                    color: c.isDark
-                        ? Colors.white.withAlpha(46)
-                        : Colors.black.withAlpha(22),
-                    width: 0.9,
-                  ),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withAlpha(c.isDark ? 120 : 20),
-                      blurRadius: 18,
-                      offset: const Offset(0, 6),
-                      spreadRadius: -4,
-                    ),
-                  ],
+                ],
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 4,
+                  vertical: 8,
                 ),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 4,
-                    vertical: 8,
-                  ),
-                  child: Column(
+                child: Column(
                     mainAxisSize: MainAxisSize.max,
                     children: [
                       if (hasActions) ...[
@@ -1835,7 +1799,6 @@ class GlassSubPageBackRail extends StatelessWidget {
                         const Spacer(),
                       backPill(width: pillW - 10, height: 60),
                     ],
-                  ),
                 ),
               ),
             ),
@@ -1856,33 +1819,21 @@ class GlassSubPageBackRail extends StatelessWidget {
         child: RepaintBoundary(
           child: SizedBox(
             width: OasisResponsive.subPageBackRailWidth,
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(24),
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: c.dockShell,
+            child: GlisseGlassSurface(
+              radius: 24,
+              blur: 18,
+              saturate: 1.65,
+              tintColors: c.dockShell,
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withAlpha(c.isDark ? 130 : 24),
+                  blurRadius: 22,
+                  offset: const Offset(0, 8),
+                  spreadRadius: -4,
                 ),
-                border: Border.all(
-                  color: c.isDark
-                      ? Colors.white.withAlpha(46)
-                      : Colors.black.withAlpha(22),
-                  width: 0.9,
-                ),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withAlpha(c.isDark ? 120 : 20),
-                    blurRadius: 20,
-                    offset: const Offset(0, 6),
-                    spreadRadius: -4,
-                  ),
-                ],
-              ),
-              child: Padding(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 6, vertical: 12),
-                child: Column(
+              ],
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 12),
+              child: Column(
                   children: [
                     OasisBackButton(onBack: onBack),
                     if (railActions != null && railActions!.isNotEmpty) ...[
@@ -1903,7 +1854,6 @@ class GlassSubPageBackRail extends StatelessWidget {
                     const Spacer(),
                     backPill(width: 56, height: 62),
                   ],
-                ),
               ),
             ),
           ),

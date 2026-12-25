@@ -97,9 +97,11 @@ class _OasisAppState extends ConsumerState<OasisApp> with WidgetsBindingObserver
     }
     if (route.startsWith('/alerts')) {
       _tabNotifier.value = 3;
+      NativeNavBridge.instance.setTab(3);
       return;
     }
     _tabNotifier.value = 0;
+    NativeNavBridge.instance.setTab(0);
   }
 
   void _ensurePushBound() {
@@ -196,6 +198,7 @@ class _OasisAppState extends ConsumerState<OasisApp> with WidgetsBindingObserver
                   : ServersPage(
                       onSignedIn: () {
                         _tabNotifier.value = 0;
+                        NativeNavBridge.instance.setTab(0);
                         setState(() => _forceServerScreen = false);
                       },
                     ),
@@ -220,11 +223,12 @@ class _OasisHomeHost extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final issueCount = ref.watch(issueCountProvider);
-    NativeNavBridge.instance.setBadge(issueCount);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      NativeNavBridge.instance.setBadge(issueCount);
+    });
     return ValueListenableBuilder<int>(
       valueListenable: tabNotifier,
       builder: (_, tab, __) {
-        NativeNavBridge.instance.setTab(tab);
         return OasisShell(
           tab: tab,
           issueCount: issueCount,
