@@ -242,6 +242,7 @@ class _OasisShellState extends State<OasisShell> {
   @override
   Widget build(BuildContext context) {
     final c = context.c;
+    final sideEdge = OasisResponsive.systemSideEdge(context);
     final expanded = OasisResponsive.isExpanded(context);
     final extended = OasisResponsive.isExtendedSidebar(context);
 
@@ -290,6 +291,41 @@ class _OasisShellState extends State<OasisShell> {
       ],
     );
 
+    if (sideEdge != DuoChromeEdge.none) {
+      final edgeWidth = OasisResponsive.systemSideEdgeWidth(context);
+      final topClearance = OasisResponsive.systemEdgeTopClearance(context);
+      return OasisDepthBackdrop(
+        child: Scaffold(
+          extendBody: false,
+          backgroundColor: c.bg,
+          body: Stack(
+            children: [
+              SafeArea(
+                top: false,
+                bottom: false,
+                child: tabStack,
+              ),
+              Positioned(
+                top: 0,
+                bottom: 0,
+                right: sideEdge == DuoChromeEdge.right ? 0 : null,
+                left: sideEdge == DuoChromeEdge.left ? 0 : null,
+                width: edgeWidth,
+                child: GlassSideRail(
+                  currentIndex: widget.tab,
+                  onTap: widget.onSelectTab,
+                  items: navItems,
+                  foldedEdgeMode: true,
+                  availableWidth: edgeWidth,
+                  topClearance: topClearance,
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
     if (expanded) {
       return OasisDepthBackdrop(
         child: Scaffold(
@@ -320,7 +356,11 @@ class _OasisShellState extends State<OasisShell> {
     return OasisDepthBackdrop(
       child: Scaffold(
         extendBody: true,
-        body: tabStack,
+        body: SafeArea(
+          top: false,
+          bottom: false,
+          child: tabStack,
+        ),
         bottomNavigationBar: GlassFloatingDock(
           currentIndex: widget.tab,
           onTap: widget.onSelectTab,

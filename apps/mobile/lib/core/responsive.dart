@@ -3,6 +3,8 @@ import 'dart:ui' show DisplayFeatureType;
 
 import 'package:flutter/material.dart';
 
+enum DuoChromeEdge { none, left, right }
+
 /// Responsive layout breakpoints and geometry helpers for standard phones,
 /// compact outer cover screens (iPhone Duo closed), and unfolded wide displays
 /// (iPhone Duo open / landscape / split-view multitasking).
@@ -15,6 +17,9 @@ class OasisResponsive {
 
   /// Width threshold where unfolded / regular-width sidebar layout kicks in.
   static const double expandedWidth = 600.0;
+
+  /// Horizontal safe-area inset threshold signaling iPhone Duo folded side-edge chrome.
+  static const double foldedEdgeInsetThreshold = 36.0;
 
   /// Width threshold where wide multi-column canvases are comfortable.
   static const double wideCanvasWidth = 760.0;
@@ -51,6 +56,39 @@ class OasisResponsive {
   static bool isExtendedSidebar(BuildContext context) =>
       MediaQuery.sizeOf(context).width >= extendedSidebarWidth;
 
+  /// Detects which edge hosts iOS 27 vertical system chrome (status cluster + side rail)
+  /// on BOTH folded AND unfolded iPhone Duo displays (asymmetric horizontal safe-area inset).
+  static DuoChromeEdge systemSideEdge(BuildContext context) {
+    final pad = MediaQuery.paddingOf(context);
+    if (pad.right >= foldedEdgeInsetThreshold && pad.right >= pad.left) {
+      return DuoChromeEdge.right;
+    }
+    if (pad.left >= foldedEdgeInsetThreshold) {
+      return DuoChromeEdge.left;
+    }
+    return DuoChromeEdge.none;
+  }
+
+  /// Width (pt) of the iOS 27 vertical system chrome edge inset.
+  static double systemSideEdgeWidth(BuildContext context) {
+    final pad = MediaQuery.paddingOf(context);
+    return switch (systemSideEdge(context)) {
+      DuoChromeEdge.right => pad.right,
+      DuoChromeEdge.left => pad.left,
+      DuoChromeEdge.none => 0.0,
+    };
+  }
+
+  /// Top clearance below the iPhone Duo vertical status cluster (clock/battery/Wi-Fi).
+  /// Clamped to [142, 176] so folded (~625pt) and unfolded (~880pt) both align tightly.
+  static double systemEdgeTopClearance(BuildContext context) =>
+      math.max(142.0, math.min(176.0, MediaQuery.sizeOf(context).height * 0.245));
+
+  /// True whenever primary navigation & sub-page back rail live vertically on a side edge
+  /// (iOS 27 vertical system sidebar edge on folded/unfolded Duo OR generic wide screen).
+  static bool usesVerticalNavigation(BuildContext context) =>
+      systemSideEdge(context) != DuoChromeEdge.none || isExpanded(context);
+
   /// Returns the bounding rect of a vertical hinge/fold when reported by the OS.
   static Rect? verticalHingeBounds(BuildContext context) {
     final features = MediaQuery.displayFeaturesOf(context);
@@ -83,10 +121,10 @@ class OasisResponsive {
   }
 
   /// Bottom scroll padding: roomy under the floating dock on compact phones,
-  /// slim when navigation moves into the vertical sidebar on unfolded screens.
+  /// slim when navigation moves into the vertical sidebar on Duo folded or unfolded screens.
   static double bottomScrollPadding(BuildContext context) {
     final bottomInset = MediaQuery.paddingOf(context).bottom;
-    return isExpanded(context)
+    return usesVerticalNavigation(context)
         ? math.max(24.0, bottomInset + 16.0)
         : math.max(108.0, bottomInset + 96.0);
   }

@@ -792,6 +792,205 @@ void main() {
         expect(tester.takeException(), isNull);
       },
     );
+
+    testWidgets(
+      'folded iPhone Duo (430x625, right: 84) docks GlassSideRail on right edge & switches all 5 tabs',
+      (tester) async {
+        tester.view.devicePixelRatio = 1.0;
+        tester.view.physicalSize = const Size(430, 625);
+        addTearDown(tester.view.reset);
+
+        await tester.pumpWidget(
+          buildShellApp(
+            size: const Size(430, 625),
+            padding: const EdgeInsets.only(right: 84, bottom: 16),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.byType(GlassSideRail), findsOneWidget);
+        expect(find.byType(GlassFloatingDock), findsNothing);
+        final rect = tester.getRect(find.byType(GlassSideRail));
+        expect(rect.right, closeTo(430.0, 0.5));
+        expect(rect.left, greaterThanOrEqualTo(340.0));
+        expect(tester.takeException(), isNull);
+
+        for (final label in const ['矿机', '飞行表', '通知', '更多', '总览']) {
+          await tester.tap(find.text(label).last);
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull);
+        }
+      },
+    );
+
+    testWidgets(
+      'unfolded iPhone Duo (840x880, right: 84) docks GlassSideRail on right system edge',
+      (tester) async {
+        tester.view.devicePixelRatio = 1.0;
+        tester.view.physicalSize = const Size(840, 880);
+        addTearDown(tester.view.reset);
+
+        await tester.pumpWidget(
+          buildShellApp(
+            size: const Size(840, 880),
+            padding: const EdgeInsets.only(right: 84, bottom: 16),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.byType(GlassSideRail), findsOneWidget);
+        expect(find.byType(GlassFloatingDock), findsNothing);
+        final railRect = tester.getRect(find.byType(GlassSideRail));
+        expect(railRect.right, closeTo(840.0, 0.5));
+        expect(railRect.left, greaterThanOrEqualTo(750.0));
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'unfolded iPhone Duo sub-page (840x880, right: 84) docks GlassSubPageBackRail on right system edge',
+      (tester) async {
+        tester.view.devicePixelRatio = 1.0;
+        tester.view.physicalSize = const Size(840, 880);
+        addTearDown(tester.view.reset);
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              serverClockProvider.overrideWith((ref) => Stream.value(fixedNow)),
+              machineDetailProvider('wsl-3070ti').overrideWith((ref) async => rtxMachine),
+              ocTemplatesProvider('farm-1').overrideWith((ref) async => const []),
+              machineMessagesProvider('wsl-3070ti').overrideWith((ref) async => const []),
+              bmcSensorsProvider('wsl-3070ti').overrideWith((ref) async => const []),
+              biosSnapshotProvider('wsl-3070ti').overrideWith((ref) async => null),
+            ],
+            child: MaterialApp(
+              theme: OasisTheme.dark(),
+              builder: (context, child) => MediaQuery(
+                data: MediaQuery.of(context).copyWith(
+                  size: const Size(840, 880),
+                  padding: const EdgeInsets.only(right: 84, bottom: 16),
+                ),
+                child: child!,
+              ),
+              home: Scaffold(
+                body: Builder(
+                  builder: (ctx) => Center(
+                    child: ElevatedButton(
+                      onPressed: () => Navigator.of(ctx).push(
+                        OasisPageRoute<void>(
+                          builder: (_) => const MachineDetailPage(machineId: 'wsl-3070ti'),
+                        ),
+                      ),
+                      child: const Text('Open Detail'),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Open Detail'));
+        await tester.pumpAndSettle();
+
+        final backRailRect = tester.getRect(find.byType(GlassSubPageBackRail));
+        expect(backRailRect.right, closeTo(840.0, 0.5));
+        expect(backRailRect.left, greaterThanOrEqualTo(750.0));
+        expect(find.byKey(const Key('duo_back_button')), findsOneWidget);
+        expect(tester.takeException(), isNull);
+
+        await tester.tap(find.byKey(const Key('duo_back_button')));
+        await tester.pumpAndSettle();
+        expect(find.text('Open Detail'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'folded iPhone Duo sub-page (430x625, right: 84) docks GlassSubPageBackRail on right edge & pops',
+      (tester) async {
+        tester.view.devicePixelRatio = 1.0;
+        tester.view.physicalSize = const Size(430, 625);
+        addTearDown(tester.view.reset);
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              serverClockProvider.overrideWith((ref) => Stream.value(fixedNow)),
+              machineDetailProvider('wsl-3070ti').overrideWith((ref) async => rtxMachine),
+              ocTemplatesProvider('farm-1').overrideWith((ref) async => const []),
+              machineMessagesProvider('wsl-3070ti').overrideWith((ref) async => const []),
+              bmcSensorsProvider('wsl-3070ti').overrideWith((ref) async => const []),
+              biosSnapshotProvider('wsl-3070ti').overrideWith((ref) async => null),
+            ],
+            child: MaterialApp(
+              theme: OasisTheme.dark(),
+              builder: (context, child) => MediaQuery(
+                data: MediaQuery.of(context).copyWith(
+                  size: const Size(430, 625),
+                  padding: const EdgeInsets.only(right: 84, bottom: 16),
+                ),
+                child: child!,
+              ),
+              home: Scaffold(
+                body: Builder(
+                  builder: (ctx) => Center(
+                    child: ElevatedButton(
+                      onPressed: () => Navigator.of(ctx).push(
+                        OasisPageRoute<void>(
+                          builder: (_) => const MachineDetailPage(machineId: 'wsl-3070ti'),
+                        ),
+                      ),
+                      child: const Text('Open Detail'),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Open Detail'));
+        await tester.pumpAndSettle();
+
+        final backRailRect = tester.getRect(find.byType(GlassSubPageBackRail));
+        expect(backRailRect.right, closeTo(430.0, 0.5));
+        expect(backRailRect.left, greaterThanOrEqualTo(340.0));
+        expect(find.byKey(const Key('duo_back_button')), findsOneWidget);
+        expect(tester.takeException(), isNull);
+
+        await tester.tap(find.byKey(const Key('duo_back_button')));
+        await tester.pumpAndSettle();
+        expect(find.text('Open Detail'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'rotated folded iPhone Duo (430x625, left: 84) docks GlassSideRail on left edge',
+      (tester) async {
+        tester.view.devicePixelRatio = 1.0;
+        tester.view.physicalSize = const Size(430, 625);
+        addTearDown(tester.view.reset);
+
+        await tester.pumpWidget(
+          buildShellApp(
+            size: const Size(430, 625),
+            padding: const EdgeInsets.only(left: 84, bottom: 16),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.byType(GlassSideRail), findsOneWidget);
+        expect(find.byType(GlassFloatingDock), findsNothing);
+        final rect = tester.getRect(find.byType(GlassSideRail));
+        expect(rect.left, closeTo(0.0, 0.5));
+        expect(rect.right, lessThanOrEqualTo(90.0));
+        expect(tester.takeException(), isNull);
+      },
+    );
   });
 }
 

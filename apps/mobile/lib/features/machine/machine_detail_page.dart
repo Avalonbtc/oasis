@@ -112,7 +112,7 @@ class _MachineDetailPageState extends ConsumerState<MachineDetailPage>
           StatusTag(look.label, fg: look.fg, bg: look.bg),
         ],
       ),
-      actions: OasisResponsive.isExpanded(context) ? null : actionButtons,
+      actions: OasisResponsive.usesVerticalNavigation(context) ? null : actionButtons,
       railActions: actionButtons,
       bottom: TabBar(
         controller: _tabs,
@@ -435,27 +435,28 @@ class _GpuFlatCard extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Row(
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 1,
+                      crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
-                        Flexible(
-                          child: Text(
-                            gpu.model,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 13.5,
-                              fontWeight: FontWeight.w600,
-                              color: c.rate,
-                            ),
+                        Text(
+                          gpu.model,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w600,
+                            color: c.rate,
                           ),
                         ),
-                        if (vramVendor.isNotEmpty) ...[
-                          const SizedBox(width: 6),
+                        if (vramVendor.isNotEmpty)
                           Text(
                             vramVendor,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
                             style: TextStyle(fontSize: 11, color: c.muted),
                           ),
-                        ],
                       ],
                     ),
                     const SizedBox(height: 2),
