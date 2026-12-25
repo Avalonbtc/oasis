@@ -202,6 +202,50 @@ func requireCSRFIfWeb(ac AuthContext, csrfHeader string) error {
 	return nil
 }
 
+// ReadOnlyGuardMiddleware strictly blocks mutating operations, API tokens, MCP, and terminals
+// for users with RoleViewer while keeping read-only monitoring and self-session lifecycle open.
+func ReadOnlyGuardMiddleware() func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			ac := GetAuthContext(r.Context())
+			if !ac.Authenticated || !ac.Principal.Role.IsReadOnly() {
+				next.ServeHTTP(w, r)
+				return
+			}
+
+			path := r.URL.Path
+			if path == "/api/v1/auth/tokens" ||
+				strings.HasPrefix(path, "/api/v1/auth/tokens/") ||
+				path == "/mcp" ||
+				strings.HasPrefix(path, "/mcp/") ||
+				strings.HasSuffix(path, "/terminal") {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusForbidden)
+				_, _ = w.Write([]byte(`{"title":"Forbidden","status":403,"detail":"read-only account cannot access this resource"}`))
+				return
+			}
+
+			switch r.Method {
+			case http.MethodGet, http.MethodHead, http.MethodOptions:
+				next.ServeHTTP(w, r)
+				return
+			}
+
+			// Allow only self-session management for read-only accounts.
+			if (r.Method == http.MethodPost && (path == "/api/v1/auth/logout" || path == "/api/v1/auth/device/logout" || path == "/api/v1/auth/device/refresh")) ||
+				(r.Method == http.MethodPut && path == "/api/v1/auth/devices/current/push-token") ||
+				(r.Method == http.MethodDelete && strings.HasPrefix(path, "/api/v1/auth/devices/") && !strings.Contains(strings.TrimPrefix(path, "/api/v1/auth/devices/"), "/")) {
+				next.ServeHTTP(w, r)
+				return
+			}
+
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusForbidden)
+			_, _ = w.Write([]byte(`{"title":"Forbidden","status":403,"detail":"read-only account cannot perform write or control actions"}`))
+		})
+	}
+}
+
 // GzipMiddleware compresses eligible HTTP responses using a pooled BestSpeed gzip writer.
 // Automatically skips SSE, WebSockets, downloads, HEAD, and already-encoded responses.
 func GzipMiddleware(next http.Handler) http.Handler {

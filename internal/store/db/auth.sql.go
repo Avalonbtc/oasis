@@ -99,28 +99,43 @@ func (q *Queries) CreateDeviceSession(ctx context.Context, arg CreateDeviceSessi
 }
 
 const createUser = `-- name: CreateUser :one
-INSERT INTO users (id, username, password_hash)
-VALUES ($1, $2, $3)
-RETURNING id, username, password_hash, created_at
+INSERT INTO users (id, username, password_hash, role)
+VALUES ($1, $2, $3, $4)
+RETURNING id, username, password_hash, role, created_at
 `
 
 type CreateUserParams struct {
 	ID           uuid.UUID `json:"id"`
 	Username     string    `json:"username"`
 	PasswordHash string    `json:"password_hash"`
+	Role         string    `json:"role"`
 }
 
 // Users
 func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (User, error) {
-	row := q.db.QueryRow(ctx, createUser, arg.ID, arg.Username, arg.PasswordHash)
+	row := q.db.QueryRow(ctx, createUser, arg.ID, arg.Username, arg.PasswordHash, arg.Role)
 	var i User
 	err := row.Scan(
 		&i.ID,
 		&i.Username,
 		&i.PasswordHash,
+		&i.Role,
 		&i.CreatedAt,
 	)
 	return i, err
+}
+
+const deleteUserByUsername = `-- name: DeleteUserByUsername :execrows
+DELETE FROM users
+WHERE lower(username) = lower($1)
+`
+
+func (q *Queries) DeleteUserByUsername(ctx context.Context, lower string) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteUserByUsername, lower)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const createWebSession = `-- name: CreateWebSession :one
@@ -197,7 +212,7 @@ func (q *Queries) DisableDevicePushToken(ctx context.Context, arg DisableDeviceP
 }
 
 const getAPITokenByHash = `-- name: GetAPITokenByHash :one
-SELECT t.id, t.user_id, t.name, t.token_hash, t.created_at, t.revoked_at, u.username
+SELECT t.id, t.user_id, t.name, t.token_hash, t.created_at, t.revoked_at, u.username, u.role
 FROM api_tokens t
 JOIN users u ON u.id = t.user_id
 WHERE t.token_hash = $1 AND t.revoked_at IS NULL
@@ -211,6 +226,7 @@ type GetAPITokenByHashRow struct {
 	CreatedAt time.Time  `json:"created_at"`
 	RevokedAt *time.Time `json:"revoked_at"`
 	Username  string     `json:"username"`
+	Role      string     `json:"role"`
 }
 
 func (q *Queries) GetAPITokenByHash(ctx context.Context, tokenHash string) (GetAPITokenByHashRow, error) {
@@ -224,13 +240,14 @@ func (q *Queries) GetAPITokenByHash(ctx context.Context, tokenHash string) (GetA
 		&i.CreatedAt,
 		&i.RevokedAt,
 		&i.Username,
+		&i.Role,
 	)
 	return i, err
 }
 
 const getDeviceSessionByID = `-- name: GetDeviceSessionByID :one
 SELECT ds.id, ds.user_id, ds.device_name, ds.platform, ds.refresh_token_hash,
-       ds.last_seen_at, ds.expires_at, ds.revoked_at, ds.created_at, u.username
+       ds.last_seen_at, ds.expires_at, ds.revoked_at, ds.created_at, u.username, u.role
 FROM device_sessions ds
 JOIN users u ON u.id = ds.user_id
 WHERE ds.id = $1
@@ -247,6 +264,7 @@ type GetDeviceSessionByIDRow struct {
 	RevokedAt        *time.Time `json:"revoked_at"`
 	CreatedAt        time.Time  `json:"created_at"`
 	Username         string     `json:"username"`
+	Role             string     `json:"role"`
 }
 
 func (q *Queries) GetDeviceSessionByID(ctx context.Context, id uuid.UUID) (GetDeviceSessionByIDRow, error) {
@@ -263,13 +281,14 @@ func (q *Queries) GetDeviceSessionByID(ctx context.Context, id uuid.UUID) (GetDe
 		&i.RevokedAt,
 		&i.CreatedAt,
 		&i.Username,
+		&i.Role,
 	)
 	return i, err
 }
 
 const getDeviceSessionByPrevRefreshHash = `-- name: GetDeviceSessionByPrevRefreshHash :one
 SELECT ds.id, ds.user_id, ds.device_name, ds.platform, ds.refresh_token_hash,
-       ds.last_seen_at, ds.expires_at, ds.revoked_at, ds.created_at, u.username
+       ds.last_seen_at, ds.expires_at, ds.revoked_at, ds.created_at, u.username, u.role
 FROM device_sessions ds
 JOIN users u ON u.id = ds.user_id
 WHERE ds.prev_refresh_token_hash = $1
@@ -286,6 +305,7 @@ type GetDeviceSessionByPrevRefreshHashRow struct {
 	RevokedAt        *time.Time `json:"revoked_at"`
 	CreatedAt        time.Time  `json:"created_at"`
 	Username         string     `json:"username"`
+	Role             string     `json:"role"`
 }
 
 func (q *Queries) GetDeviceSessionByPrevRefreshHash(ctx context.Context, prevRefreshTokenHash *string) (GetDeviceSessionByPrevRefreshHashRow, error) {
@@ -302,13 +322,14 @@ func (q *Queries) GetDeviceSessionByPrevRefreshHash(ctx context.Context, prevRef
 		&i.RevokedAt,
 		&i.CreatedAt,
 		&i.Username,
+		&i.Role,
 	)
 	return i, err
 }
 
 const getDeviceSessionByRefreshHash = `-- name: GetDeviceSessionByRefreshHash :one
 SELECT ds.id, ds.user_id, ds.device_name, ds.platform, ds.refresh_token_hash,
-       ds.last_seen_at, ds.expires_at, ds.revoked_at, ds.created_at, u.username
+       ds.last_seen_at, ds.expires_at, ds.revoked_at, ds.created_at, u.username, u.role
 FROM device_sessions ds
 JOIN users u ON u.id = ds.user_id
 WHERE ds.refresh_token_hash = $1
@@ -325,6 +346,7 @@ type GetDeviceSessionByRefreshHashRow struct {
 	RevokedAt        *time.Time `json:"revoked_at"`
 	CreatedAt        time.Time  `json:"created_at"`
 	Username         string     `json:"username"`
+	Role             string     `json:"role"`
 }
 
 func (q *Queries) GetDeviceSessionByRefreshHash(ctx context.Context, refreshTokenHash string) (GetDeviceSessionByRefreshHashRow, error) {
@@ -341,6 +363,7 @@ func (q *Queries) GetDeviceSessionByRefreshHash(ctx context.Context, refreshToke
 		&i.RevokedAt,
 		&i.CreatedAt,
 		&i.Username,
+		&i.Role,
 	)
 	return i, err
 }
@@ -360,7 +383,7 @@ func (q *Queries) GetLoginLimit(ctx context.Context, bucket string) (LoginLimit,
 }
 
 const getUserByID = `-- name: GetUserByID :one
-SELECT id, username, password_hash, created_at
+SELECT id, username, password_hash, role, created_at
 FROM users
 WHERE id = $1
 `
@@ -372,13 +395,14 @@ func (q *Queries) GetUserByID(ctx context.Context, id uuid.UUID) (User, error) {
 		&i.ID,
 		&i.Username,
 		&i.PasswordHash,
+		&i.Role,
 		&i.CreatedAt,
 	)
 	return i, err
 }
 
 const getUserByUsername = `-- name: GetUserByUsername :one
-SELECT id, username, password_hash, created_at
+SELECT id, username, password_hash, role, created_at
 FROM users
 WHERE lower(username) = lower($1)
 `
@@ -390,13 +414,14 @@ func (q *Queries) GetUserByUsername(ctx context.Context, lower string) (User, er
 		&i.ID,
 		&i.Username,
 		&i.PasswordHash,
+		&i.Role,
 		&i.CreatedAt,
 	)
 	return i, err
 }
 
 const getWebSessionByHash = `-- name: GetWebSessionByHash :one
-SELECT ws.token_hash, ws.user_id, ws.csrf_token, ws.expires_at, ws.created_at, u.username
+SELECT ws.token_hash, ws.user_id, ws.csrf_token, ws.expires_at, ws.created_at, u.username, u.role
 FROM web_sessions ws
 JOIN users u ON u.id = ws.user_id
 WHERE ws.token_hash = $1 AND ws.expires_at > now()
@@ -409,6 +434,7 @@ type GetWebSessionByHashRow struct {
 	ExpiresAt time.Time `json:"expires_at"`
 	CreatedAt time.Time `json:"created_at"`
 	Username  string    `json:"username"`
+	Role      string    `json:"role"`
 }
 
 func (q *Queries) GetWebSessionByHash(ctx context.Context, tokenHash string) (GetWebSessionByHashRow, error) {
@@ -421,6 +447,7 @@ func (q *Queries) GetWebSessionByHash(ctx context.Context, tokenHash string) (Ge
 		&i.ExpiresAt,
 		&i.CreatedAt,
 		&i.Username,
+		&i.Role,
 	)
 	return i, err
 }

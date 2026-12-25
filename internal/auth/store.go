@@ -16,11 +16,12 @@ import (
 // ErrRecordNotFound is returned by Repository lookup methods when a row does not exist.
 var ErrRecordNotFound = errors.New("record not found")
 
-// UserRecord stores a user along with their Argon2id password hash.
+// UserRecord stores a user along with their Argon2id password hash and RBAC role.
 type UserRecord struct {
 	ID           uuid.UUID
 	Username     string
 	PasswordHash string
+	Role         domain.UserRole
 	CreatedAt    time.Time
 }
 
@@ -31,21 +32,23 @@ type LoginLimitRecord struct {
 	WindowStart time.Time
 }
 
-// WebSessionRecord stores a server-side browser session with its username joined.
+// WebSessionRecord stores a server-side browser session with its username and role joined.
 type WebSessionRecord struct {
 	TokenHash string
 	UserID    uuid.UUID
 	Username  string
+	Role      domain.UserRole
 	CSRFToken string
 	ExpiresAt time.Time
 	CreatedAt time.Time
 }
 
-// DeviceSessionRecord stores a mobile/PWA device session with its username joined.
+// DeviceSessionRecord stores a mobile/PWA device session with its username and role joined.
 type DeviceSessionRecord struct {
 	ID                   uuid.UUID
 	UserID               uuid.UUID
 	Username             string
+	Role                 domain.UserRole
 	DeviceName           string
 	Platform             domain.DevicePlatform
 	RefreshTokenHash     string
@@ -56,11 +59,12 @@ type DeviceSessionRecord struct {
 	CreatedAt            time.Time
 }
 
-// APITokenRecord stores an API token with its owner username joined.
+// APITokenRecord stores an API token with its owner username and role joined.
 type APITokenRecord struct {
 	ID        uuid.UUID
 	UserID    uuid.UUID
 	Username  string
+	Role      domain.UserRole
 	Name      string
 	TokenHash string
 	CreatedAt time.Time
@@ -77,8 +81,9 @@ type AuditEventInput struct {
 
 // Repository defines the narrow storage contract required by Service.
 type Repository interface {
-	CreateUser(ctx context.Context, id uuid.UUID, username, passwordHash string) (UserRecord, error)
+	CreateUser(ctx context.Context, id uuid.UUID, username, passwordHash string, role domain.UserRole) (UserRecord, error)
 	GetUserByUsername(ctx context.Context, username string) (UserRecord, error)
+	DeleteUserByUsername(ctx context.Context, username string) (int64, error)
 
 	GetLoginLimit(ctx context.Context, bucket string) (LoginLimitRecord, error)
 	UpsertLoginLimit(ctx context.Context, bucket string, attempts int, windowStart time.Time) error
@@ -117,11 +122,13 @@ func NewPGStore(q db.Querier) *PGStore {
 	return &PGStore{q: q}
 }
 
-func (s *PGStore) CreateUser(ctx context.Context, id uuid.UUID, username, passwordHash string) (UserRecord, error) {
+func (s *PGStore) CreateUser(ctx context.Context, id uuid.UUID, username, passwordHash string, role domain.UserRole) (UserRecord, error) {
+	role = role.Normalize()
 	row, err := s.q.CreateUser(ctx, db.CreateUserParams{
 		ID:           id,
 		Username:     username,
 		PasswordHash: passwordHash,
+		Role:         string(role),
 	})
 	if err != nil {
 		return UserRecord{}, err
@@ -130,8 +137,13 @@ func (s *PGStore) CreateUser(ctx context.Context, id uuid.UUID, username, passwo
 		ID:           row.ID,
 		Username:     row.Username,
 		PasswordHash: row.PasswordHash,
+		Role:         domain.UserRole(row.Role).Normalize(),
 		CreatedAt:    row.CreatedAt,
 	}, nil
+}
+
+func (s *PGStore) DeleteUserByUsername(ctx context.Context, username string) (int64, error) {
+	return s.q.DeleteUserByUsername(ctx, username)
 }
 
 func (s *PGStore) GetUserByUsername(ctx context.Context, username string) (UserRecord, error) {
@@ -146,6 +158,7 @@ func (s *PGStore) GetUserByUsername(ctx context.Context, username string) (UserR
 		ID:           row.ID,
 		Username:     row.Username,
 		PasswordHash: row.PasswordHash,
+		Role:         domain.UserRole(row.Role).Normalize(),
 		CreatedAt:    row.CreatedAt,
 	}, nil
 }
@@ -199,6 +212,7 @@ func (s *PGStore) GetWebSessionByHash(ctx context.Context, tokenHash string) (We
 		TokenHash: row.TokenHash,
 		UserID:    row.UserID,
 		Username:  row.Username,
+		Role:      domain.UserRole(row.Role).Normalize(),
 		CSRFToken: row.CsrfToken,
 		ExpiresAt: row.ExpiresAt,
 		CreatedAt: row.CreatedAt,
@@ -234,6 +248,7 @@ func (s *PGStore) GetDeviceSessionByID(ctx context.Context, id uuid.UUID) (Devic
 		ID:               row.ID,
 		UserID:           row.UserID,
 		Username:         row.Username,
+		Role:             domain.UserRole(row.Role).Normalize(),
 		DeviceName:       row.DeviceName,
 		Platform:         domain.DevicePlatform(row.Platform),
 		RefreshTokenHash: row.RefreshTokenHash,
@@ -256,6 +271,7 @@ func (s *PGStore) GetDeviceSessionByRefreshHash(ctx context.Context, refreshHash
 		ID:               row.ID,
 		UserID:           row.UserID,
 		Username:         row.Username,
+		Role:             domain.UserRole(row.Role).Normalize(),
 		DeviceName:       row.DeviceName,
 		Platform:         domain.DevicePlatform(row.Platform),
 		RefreshTokenHash: row.RefreshTokenHash,
@@ -278,6 +294,7 @@ func (s *PGStore) GetDeviceSessionByPrevRefreshHash(ctx context.Context, prevRef
 		ID:               row.ID,
 		UserID:           row.UserID,
 		Username:         row.Username,
+		Role:             domain.UserRole(row.Role).Normalize(),
 		DeviceName:       row.DeviceName,
 		Platform:         domain.DevicePlatform(row.Platform),
 		RefreshTokenHash: row.RefreshTokenHash,
@@ -380,6 +397,7 @@ func (s *PGStore) GetAPITokenByHash(ctx context.Context, tokenHash string) (APIT
 		ID:        row.ID,
 		UserID:    row.UserID,
 		Username:  row.Username,
+		Role:      domain.UserRole(row.Role).Normalize(),
 		Name:      row.Name,
 		TokenHash: row.TokenHash,
 		CreatedAt: row.CreatedAt,

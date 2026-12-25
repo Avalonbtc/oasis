@@ -143,6 +143,7 @@ func NewServer(cfg ServerConfig, deps Dependencies, logger *slog.Logger) (http.H
 	// Wrap REST middleware from innermost to outermost.
 	var restHandler http.Handler = mux
 	restHandler = s.telemetryCacheMiddleware(restHandler)
+	restHandler = ReadOnlyGuardMiddleware()(restHandler)
 	restHandler = AuthMiddleware(deps.Auth)(restHandler)
 	restHandler = ServerClockMiddleware(cfg.Now)(restHandler)
 	restHandler = GzipMiddleware(restHandler)

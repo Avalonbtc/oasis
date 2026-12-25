@@ -36,17 +36,30 @@ func newMemRepo() *memRepo {
 	}
 }
 
-func (m *memRepo) CreateUser(_ context.Context, id uuid.UUID, username, passwordHash string) (UserRecord, error) {
+func (m *memRepo) CreateUser(_ context.Context, id uuid.UUID, username, passwordHash string, role domain.UserRole) (UserRecord, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	lower := strings.ToLower(username)
 	if _, exists := m.usersByName[lower]; exists {
 		return UserRecord{}, domain.NewError(domain.ErrConflict, "username already exists")
 	}
-	rec := UserRecord{ID: id, Username: username, PasswordHash: passwordHash, CreatedAt: time.Now().UTC()}
+	rec := UserRecord{ID: id, Username: username, PasswordHash: passwordHash, Role: role.Normalize(), CreatedAt: time.Now().UTC()}
 	m.users[id] = rec
 	m.usersByName[lower] = id
 	return rec, nil
+}
+
+func (m *memRepo) DeleteUserByUsername(_ context.Context, username string) (int64, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	lower := strings.ToLower(username)
+	id, ok := m.usersByName[lower]
+	if !ok {
+		return 0, nil
+	}
+	delete(m.usersByName, lower)
+	delete(m.users, id)
+	return 1, nil
 }
 
 func (m *memRepo) GetUserByUsername(_ context.Context, username string) (UserRecord, error) {
@@ -91,6 +104,7 @@ func (m *memRepo) CreateWebSession(_ context.Context, tokenHash string, userID u
 		TokenHash: tokenHash,
 		UserID:    userID,
 		Username:  u.Username,
+		Role:      u.Role.Normalize(),
 		CSRFToken: csrfToken,
 		ExpiresAt: expiresAt,
 		CreatedAt: time.Now().UTC(),
@@ -226,7 +240,7 @@ func (m *memRepo) CreateAPIToken(_ context.Context, id, userID uuid.UUID, name, 
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	u := m.users[userID]
-	rec := APITokenRecord{ID: id, UserID: userID, Username: u.Username, Name: name, TokenHash: tokenHash, CreatedAt: time.Now().UTC()}
+	rec := APITokenRecord{ID: id, UserID: userID, Username: u.Username, Role: u.Role.Normalize(), Name: name, TokenHash: tokenHash, CreatedAt: time.Now().UTC()}
 	m.apiTokens[id] = rec
 	return rec, nil
 }

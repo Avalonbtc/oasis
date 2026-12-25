@@ -42,6 +42,7 @@ type meOutput struct {
 	Body struct {
 		UserID          string          `json:"user_id"`
 		Username        string          `json:"username"`
+		Role            domain.UserRole `json:"role"`
 		AuthKind        domain.AuthKind `json:"auth_kind"`
 		CSRFToken       string          `json:"csrf_token,omitempty"`
 		DeviceSessionID string          `json:"device_session_id,omitempty"`
@@ -208,6 +209,7 @@ func (s *server) registerAuthRoutes(api huma.API) {
 		out := &meOutput{}
 		out.Body.UserID = ac.Principal.UserID
 		out.Body.Username = ac.Principal.Username
+		out.Body.Role = ac.Principal.Role.Normalize()
 		out.Body.AuthKind = ac.Principal.Kind
 		out.Body.CSRFToken = ac.CSRFToken
 		out.Body.DeviceSessionID = ac.Principal.DeviceSessionID

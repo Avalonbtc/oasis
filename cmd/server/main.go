@@ -51,7 +51,11 @@ func main() {
 	case "migrate":
 		err = runMigrate(logger)
 	case "create-admin":
-		err = runCreateAdmin(os.Args[2:], logger)
+		err = runCreateUser(os.Args[2:], domain.RoleAdmin, logger)
+	case "create-viewer":
+		err = runCreateUser(os.Args[2:], domain.RoleViewer, logger)
+	case "delete-user":
+		err = runDeleteUser(os.Args[2:], logger)
 	case "generate-key":
 		err = runGenerateKey()
 	case "openapi":
@@ -68,7 +72,7 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "Usage: oasis-server <serve|migrate|create-admin|generate-key|openapi> [flags]")
+	fmt.Fprintln(os.Stderr, "Usage: oasis-server <serve|migrate|create-admin|create-viewer|delete-user|generate-key|openapi> [flags]")
 }
 
 func runServe(logger *slog.Logger) error {
@@ -455,19 +459,19 @@ func runMigrate(logger *slog.Logger) error {
 	return nil
 }
 
-func runCreateAdmin(args []string, logger *slog.Logger) error {
-	fs := flag.NewFlagSet("create-admin", flag.ContinueOnError)
-	username := fs.String("username", "", "administrator username")
-	password := fs.String("password", "", "administrator password (defaults to OASIS_ADMIN_PASSWORD)")
+func runCreateUser(args []string, role domain.UserRole, logger *slog.Logger) error {
+	fs := flag.NewFlagSet("create-"+string(role), flag.ContinueOnError)
+	username := fs.String("username", "", string(role)+" username")
+	password := fs.String("password", "", string(role)+" password (defaults to OASIS_ADMIN_PASSWORD for admin)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
 
-	if *password == "" {
+	if *password == "" && role == domain.RoleAdmin {
 		*password = os.Getenv("OASIS_ADMIN_PASSWORD")
 	}
 	if *username == "" || *password == "" {
-		return errors.New("both -username and -password (or OASIS_ADMIN_PASSWORD) are required")
+		return errors.New("both -username and -password are required")
 	}
 
 	dbURL := os.Getenv("OASIS_DATABASE_URL")
@@ -500,11 +504,43 @@ func runCreateAdmin(args []string, logger *slog.Logger) error {
 		return err
 	}
 
-	user, err := authSvc.CreateAdmin(ctx, *username, *password)
+	user, err := authSvc.CreateUser(ctx, *username, *password, role)
 	if err != nil {
 		return err
 	}
-	logger.Info("admin user created", "id", user.ID, "username", user.Username)
+	logger.Info("user created", "id", user.ID, "username", user.Username, "role", user.Role)
+	return nil
+}
+
+func runDeleteUser(args []string, logger *slog.Logger) error {
+	fs := flag.NewFlagSet("delete-user", flag.ContinueOnError)
+	username := fs.String("username", "", "username to delete")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if *username == "" {
+		return errors.New("-username is required")
+	}
+	dbURL := os.Getenv("OASIS_DATABASE_URL")
+	if dbURL == "" {
+		return errors.New("OASIS_DATABASE_URL is required")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	pool, err := store.Connect(ctx, dbURL)
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
+	authSvc, err := auth.NewService(auth.NewPGStore(db.New(pool)), auth.Config{JWTSecret: []byte("delete-user-unused-jwt-secret-placeholder")})
+	if err != nil {
+		return err
+	}
+	deleted, err := authSvc.DeleteUser(ctx, *username)
+	if err != nil {
+		return err
+	}
+	logger.Info("user delete completed", "username", *username, "deleted", deleted)
 	return nil
 }
 

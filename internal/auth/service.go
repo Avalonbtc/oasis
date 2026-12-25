@@ -145,9 +145,22 @@ func NewService(repo Repository, cfg Config) (*Service, error) {
 
 // CreateAdmin creates a new administrator user with an Argon2id password hash.
 func (s *Service) CreateAdmin(ctx context.Context, username, password string) (domain.User, error) {
+	return s.CreateUser(ctx, username, password, domain.RoleAdmin)
+}
+
+// CreateViewer creates a new strictly read-only viewer user (e.g. App Store / TestFlight review).
+func (s *Service) CreateViewer(ctx context.Context, username, password string) (domain.User, error) {
+	return s.CreateUser(ctx, username, password, domain.RoleViewer)
+}
+
+// CreateUser creates a new user with the specified RBAC role and Argon2id password hash.
+func (s *Service) CreateUser(ctx context.Context, username, password string, role domain.UserRole) (domain.User, error) {
 	username = strings.TrimSpace(username)
 	if username == "" {
 		return domain.User{}, domain.NewError(domain.ErrValidation, "username is required")
+	}
+	if !role.Valid() {
+		return domain.User{}, domain.NewError(domain.ErrValidation, "role must be admin or viewer")
 	}
 	if len(password) < minPasswordLength {
 		return domain.User{}, domain.NewError(domain.ErrValidation, fmt.Sprintf("password must be at least %d characters", minPasswordLength))
@@ -157,7 +170,7 @@ func (s *Service) CreateAdmin(ctx context.Context, username, password string) (d
 	if err != nil {
 		return domain.User{}, domain.WrapError(domain.ErrInternal, "failed to hash password", err)
 	}
-	rec, err := s.repo.CreateUser(ctx, uuid.New(), username, hash)
+	rec, err := s.repo.CreateUser(ctx, uuid.New(), username, hash, role)
 	if err != nil {
 		var pgErr *pgconn.PgError
 		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
@@ -171,8 +184,27 @@ func (s *Service) CreateAdmin(ctx context.Context, username, password string) (d
 	return domain.User{
 		ID:        rec.ID.String(),
 		Username:  rec.Username,
+		Role:      rec.Role.Normalize(),
 		CreatedAt: rec.CreatedAt,
 	}, nil
+}
+
+// DeleteUser removes a user account (cascading sessions/tokens) and clears auth caches.
+func (s *Service) DeleteUser(ctx context.Context, username string) (bool, error) {
+	username = strings.TrimSpace(username)
+	if username == "" {
+		return false, domain.NewError(domain.ErrValidation, "username is required")
+	}
+	rows, err := s.repo.DeleteUserByUsername(ctx, username)
+	if err != nil {
+		return false, domain.WrapError(domain.ErrInternal, "failed to delete user", err)
+	}
+	s.cacheMu.Lock()
+	clear(s.webCache)
+	clear(s.deviceCache)
+	clear(s.apiCache)
+	s.cacheMu.Unlock()
+	return rows > 0, nil
 }
 
 // WebLogin authenticates a browser user with login rate-limiting and constant-work unknown-user handling.
@@ -206,6 +238,7 @@ func (s *Service) WebLogin(ctx context.Context, sourceIP, username, password str
 		User: domain.User{
 			ID:        user.ID.String(),
 			Username:  user.Username,
+			Role:      user.Role.Normalize(),
 			CreatedAt: user.CreatedAt,
 		},
 		SessionToken: sessionToken,
@@ -242,6 +275,7 @@ func (s *Service) AuthenticateWeb(ctx context.Context, rawSessionToken string) (
 	p := domain.Principal{
 		UserID:   rec.UserID.String(),
 		Username: rec.Username,
+		Role:     rec.Role.Normalize(),
 		Kind:     domain.AuthKindWeb,
 	}
 	s.cacheMu.Lock()
@@ -301,6 +335,7 @@ func (s *Service) DeviceLogin(ctx context.Context, sourceIP, username, password,
 		ID:               sessionID,
 		UserID:           user.ID,
 		Username:         user.Username,
+		Role:             user.Role.Normalize(),
 		DeviceName:       deviceName,
 		Platform:         platform,
 		RefreshTokenHash: vault.HashToken(refreshToken),
@@ -328,6 +363,7 @@ func (s *Service) DeviceLogin(ctx context.Context, sourceIP, username, password,
 		User: domain.User{
 			ID:        user.ID.String(),
 			Username:  user.Username,
+			Role:      user.Role.Normalize(),
 			CreatedAt: user.CreatedAt,
 		},
 		DeviceSessionID:  sessionID.String(),
@@ -408,6 +444,7 @@ func (s *Service) DeviceRefresh(ctx context.Context, rawRefreshToken string) (De
 		User: domain.User{
 			ID:       rec.UserID.String(),
 			Username: rec.Username,
+			Role:     rec.Role.Normalize(),
 		},
 		DeviceSessionID:  rec.ID.String(),
 		AccessToken:      accessToken,
@@ -492,6 +529,7 @@ func (s *Service) AuthenticateAccessToken(ctx context.Context, tokenString strin
 	return domain.Principal{
 		UserID:          rec.UserID.String(),
 		Username:        rec.Username,
+		Role:            rec.Role.Normalize(),
 		Kind:            domain.AuthKindDevice,
 		DeviceSessionID: rec.ID.String(),
 	}, nil
@@ -692,6 +730,7 @@ func (s *Service) AuthenticateAPIToken(ctx context.Context, rawToken string) (do
 	p := domain.Principal{
 		UserID:     rec.UserID.String(),
 		Username:   rec.Username,
+		Role:       rec.Role.Normalize(),
 		Kind:       domain.AuthKindAPIToken,
 		APITokenID: rec.ID.String(),
 	}

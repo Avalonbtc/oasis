@@ -1,18 +1,22 @@
 -- Users
 -- name: CreateUser :one
-INSERT INTO users (id, username, password_hash)
-VALUES ($1, $2, $3)
-RETURNING id, username, password_hash, created_at;
+INSERT INTO users (id, username, password_hash, role)
+VALUES ($1, $2, $3, $4)
+RETURNING id, username, password_hash, role, created_at;
 
 -- name: GetUserByUsername :one
-SELECT id, username, password_hash, created_at
+SELECT id, username, password_hash, role, created_at
 FROM users
 WHERE lower(username) = lower($1);
 
 -- name: GetUserByID :one
-SELECT id, username, password_hash, created_at
+SELECT id, username, password_hash, role, created_at
 FROM users
 WHERE id = $1;
+
+-- name: DeleteUserByUsername :execrows
+DELETE FROM users
+WHERE lower(username) = lower($1);
 
 -- name: CountUsers :one
 SELECT count(*) FROM users;
@@ -51,7 +55,7 @@ VALUES ($1, $2, $3, $4)
 RETURNING token_hash, user_id, csrf_token, expires_at, created_at;
 
 -- name: GetWebSessionByHash :one
-SELECT ws.token_hash, ws.user_id, ws.csrf_token, ws.expires_at, ws.created_at, u.username
+SELECT ws.token_hash, ws.user_id, ws.csrf_token, ws.expires_at, ws.created_at, u.username, u.role
 FROM web_sessions ws
 JOIN users u ON u.id = ws.user_id
 WHERE ws.token_hash = $1 AND ws.expires_at > now();
@@ -72,21 +76,21 @@ RETURNING id, user_id, device_name, platform, refresh_token_hash, last_seen_at, 
 
 -- name: GetDeviceSessionByID :one
 SELECT ds.id, ds.user_id, ds.device_name, ds.platform, ds.refresh_token_hash,
-       ds.last_seen_at, ds.expires_at, ds.revoked_at, ds.created_at, u.username
+       ds.last_seen_at, ds.expires_at, ds.revoked_at, ds.created_at, u.username, u.role
 FROM device_sessions ds
 JOIN users u ON u.id = ds.user_id
 WHERE ds.id = $1;
 
 -- name: GetDeviceSessionByRefreshHash :one
 SELECT ds.id, ds.user_id, ds.device_name, ds.platform, ds.refresh_token_hash,
-       ds.last_seen_at, ds.expires_at, ds.revoked_at, ds.created_at, u.username
+       ds.last_seen_at, ds.expires_at, ds.revoked_at, ds.created_at, u.username, u.role
 FROM device_sessions ds
 JOIN users u ON u.id = ds.user_id
 WHERE ds.refresh_token_hash = $1;
 
 -- name: GetDeviceSessionByPrevRefreshHash :one
 SELECT ds.id, ds.user_id, ds.device_name, ds.platform, ds.refresh_token_hash,
-       ds.last_seen_at, ds.expires_at, ds.revoked_at, ds.created_at, u.username
+       ds.last_seen_at, ds.expires_at, ds.revoked_at, ds.created_at, u.username, u.role
 FROM device_sessions ds
 JOIN users u ON u.id = ds.user_id
 WHERE ds.prev_refresh_token_hash = $1;
@@ -158,7 +162,7 @@ VALUES ($1, $2, $3, $4)
 RETURNING id, user_id, name, token_hash, created_at, revoked_at;
 
 -- name: GetAPITokenByHash :one
-SELECT t.id, t.user_id, t.name, t.token_hash, t.created_at, t.revoked_at, u.username
+SELECT t.id, t.user_id, t.name, t.token_hash, t.created_at, t.revoked_at, u.username, u.role
 FROM api_tokens t
 JOIN users u ON u.id = t.user_id
 WHERE t.token_hash = $1 AND t.revoked_at IS NULL;

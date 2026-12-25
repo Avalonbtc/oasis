@@ -103,6 +103,11 @@ func (s *server) handleTerminal(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	if principal.Role.IsReadOnly() {
+		_ = ws.Close(websocket.StatusPolicyViolation, "read-only account cannot open terminal")
+		return
+	}
+
 	mode := "agent"
 	if r.URL.Query().Get("mode") == "ssh" {
 		mode = "ssh"

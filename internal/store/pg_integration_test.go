@@ -106,7 +106,7 @@ func TestPostgresIntegration(t *testing.T) {
 	// 4. auth.PGStore
 	authStore := auth.NewPGStore(queries)
 	userID := uuid.New()
-	user, err := authStore.CreateUser(ctx, userID, "pg-admin", "$argon2id$test")
+	user, err := authStore.CreateUser(ctx, userID, "pg-admin", "$argon2id$test", domain.RoleAdmin)
 	if err != nil {
 		t.Fatalf("auth CreateUser: %v", err)
 	}

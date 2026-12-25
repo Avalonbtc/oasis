@@ -2,10 +2,37 @@ package domain
 
 import "time"
 
-// User represents an Oasis administrator account.
+// UserRole defines RBAC privileges for an Oasis user account.
+type UserRole string
+
+const (
+	RoleAdmin  UserRole = "admin"
+	RoleViewer UserRole = "viewer"
+)
+
+// Valid reports whether r is a supported role value.
+func (r UserRole) Valid() bool {
+	return r == RoleAdmin || r == RoleViewer
+}
+
+// IsReadOnly reports whether r grants strictly read-only monitoring access.
+func (r UserRole) IsReadOnly() bool {
+	return r == RoleViewer
+}
+
+// Normalize returns r if valid, defaulting empty legacy records to RoleAdmin.
+func (r UserRole) Normalize() UserRole {
+	if r == RoleViewer {
+		return RoleViewer
+	}
+	return RoleAdmin
+}
+
+// User represents an Oasis user account.
 type User struct {
 	ID        string    `json:"id"`
 	Username  string    `json:"username"`
+	Role      UserRole  `json:"role,omitempty"`
 	CreatedAt time.Time `json:"created_at"`
 }
 
@@ -22,6 +49,7 @@ const (
 type Principal struct {
 	UserID          string   `json:"user_id"`
 	Username        string   `json:"username"`
+	Role            UserRole `json:"role,omitempty"`
 	Kind            AuthKind `json:"auth_kind"`
 	DeviceSessionID string   `json:"device_session_id,omitempty"`
 	APITokenID      string   `json:"api_token_id,omitempty"`

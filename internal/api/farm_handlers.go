@@ -105,12 +105,21 @@ func (s *server) registerFarmRoutes(api huma.API) {
 		Tags:        []string{"farms"},
 		Security:    sec,
 	}, func(ctx context.Context, _ *struct{}) (*listFarmsOutput, error) {
-		if _, err := requireAuth(ctx); err != nil {
+		ac, err := requireAuth(ctx)
+		if err != nil {
 			return nil, mapDomainError(err, s.logger)
 		}
 		items, err := s.fleet.ListFarms(ctx)
 		if err != nil {
 			return nil, mapDomainError(err, s.logger)
+		}
+		if ac.Principal.Role.IsReadOnly() {
+			masked := make([]fleet.FarmView, len(items))
+			copy(masked, items)
+			for i := range masked {
+				masked[i].FarmHash = ""
+			}
+			items = masked
 		}
 		out := &listFarmsOutput{}
 		out.Body.Farms = items

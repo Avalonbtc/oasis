@@ -47,13 +47,25 @@ func newTestAuthRepo() *testAuthRepo {
 	}
 }
 
-func (m *testAuthRepo) CreateUser(_ context.Context, id uuid.UUID, username, passwordHash string) (auth.UserRecord, error) {
+func (m *testAuthRepo) CreateUser(_ context.Context, id uuid.UUID, username, passwordHash string, role domain.UserRole) (auth.UserRecord, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	rec := auth.UserRecord{ID: id, Username: username, PasswordHash: passwordHash, CreatedAt: time.Now().UTC()}
+	rec := auth.UserRecord{ID: id, Username: username, PasswordHash: passwordHash, Role: role.Normalize(), CreatedAt: time.Now().UTC()}
 	m.users[id] = rec
 	m.usersByName[strings.ToLower(username)] = id
 	return rec, nil
+}
+func (m *testAuthRepo) DeleteUserByUsername(_ context.Context, username string) (int64, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	lower := strings.ToLower(username)
+	id, ok := m.usersByName[lower]
+	if !ok {
+		return 0, nil
+	}
+	delete(m.usersByName, lower)
+	delete(m.users, id)
+	return 1, nil
 }
 func (m *testAuthRepo) GetUserByUsername(_ context.Context, username string) (auth.UserRecord, error) {
 	m.mu.Lock()
@@ -89,7 +101,7 @@ func (m *testAuthRepo) CreateWebSession(_ context.Context, tokenHash string, use
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	u := m.users[userID]
-	m.webSessions[tokenHash] = auth.WebSessionRecord{TokenHash: tokenHash, UserID: userID, Username: u.Username, CSRFToken: csrfToken, ExpiresAt: expiresAt, CreatedAt: time.Now().UTC()}
+	m.webSessions[tokenHash] = auth.WebSessionRecord{TokenHash: tokenHash, UserID: userID, Username: u.Username, Role: u.Role.Normalize(), CSRFToken: csrfToken, ExpiresAt: expiresAt, CreatedAt: time.Now().UTC()}
 	return nil
 }
 func (m *testAuthRepo) GetWebSessionByHash(_ context.Context, tokenHash string) (auth.WebSessionRecord, error) {
@@ -200,7 +212,7 @@ func (m *testAuthRepo) CreateAPIToken(_ context.Context, id, userID uuid.UUID, n
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	u := m.users[userID]
-	rec := auth.APITokenRecord{ID: id, UserID: userID, Username: u.Username, Name: name, TokenHash: tokenHash, CreatedAt: time.Now().UTC()}
+	rec := auth.APITokenRecord{ID: id, UserID: userID, Username: u.Username, Role: u.Role.Normalize(), Name: name, TokenHash: tokenHash, CreatedAt: time.Now().UTC()}
 	m.apiTokens[id] = rec
 	return rec, nil
 }

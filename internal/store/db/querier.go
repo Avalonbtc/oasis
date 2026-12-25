@@ -47,6 +47,7 @@ type Querier interface {
 	DeleteFlightTasksBySheet(ctx context.Context, sheetID uuid.UUID) error
 	DeleteOCTemplate(ctx context.Context, id uuid.UUID) (int64, error)
 	DeleteSchedule(ctx context.Context, id uuid.UUID) (int64, error)
+	DeleteUserByUsername(ctx context.Context, lower string) (int64, error)
 	DeleteWallet(ctx context.Context, id uuid.UUID) (int64, error)
 	DeleteWebSession(ctx context.Context, tokenHash string) error
 	DisableDevicePushToken(ctx context.Context, arg DisableDevicePushTokenParams) (int64, error)
