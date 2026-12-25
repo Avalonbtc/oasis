@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../api/generated/oasis_api.dart';
+import '../../core/native_nav_bridge.dart';
 import '../../core/providers.dart';
 import '../../core/push/background_monitor.dart';
 import '../../core/responsive.dart';
@@ -211,7 +212,10 @@ class JobsPage extends ConsumerWidget {
     );
     return OasisSubPageScaffold(
       title: const Text('任务队列'),
-      actions: OasisResponsive.usesVerticalNavigation(context) ? null : [refreshAction],
+      actions: (OasisResponsive.usesVerticalNavigation(context) &&
+              !NativeNavBridge.instance.enabled)
+          ? null
+          : [refreshAction],
       railActions: [refreshAction],
       body: AdaptiveWidthFrame(
         maxWidth: OasisResponsive.maxReadingWidth,
@@ -393,7 +397,10 @@ class WalletsPage extends ConsumerWidget {
     );
     return OasisSubPageScaffold(
       title: const Text('钱包'),
-      actions: OasisResponsive.usesVerticalNavigation(context) ? null : [refreshAction],
+      actions: (OasisResponsive.usesVerticalNavigation(context) &&
+              !NativeNavBridge.instance.enabled)
+          ? null
+          : [refreshAction],
       railActions: [refreshAction],
       body: AdaptiveWidthFrame(
         maxWidth: OasisResponsive.maxReadingWidth,
@@ -480,7 +487,10 @@ class SchedulesPage extends ConsumerWidget {
     );
     return OasisSubPageScaffold(
       title: const Text('日程调度'),
-      actions: OasisResponsive.usesVerticalNavigation(context) ? null : [refreshAction],
+      actions: (OasisResponsive.usesVerticalNavigation(context) &&
+              !NativeNavBridge.instance.enabled)
+          ? null
+          : [refreshAction],
       railActions: [refreshAction],
       body: AdaptiveWidthFrame(
         maxWidth: OasisResponsive.maxReadingWidth,

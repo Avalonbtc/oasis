@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 
 import '../core/responsive.dart';
 import '../core/theme.dart';
+import 'oasis_glass_motion.dart';
 
 class OasisPushPayload {
   final String event; // offline | overheat | fault | recovered | info
@@ -216,17 +217,26 @@ class _OasisPushBannerState extends State<_OasisPushBannerOverlay>
     final rm = MediaQuery.disableAnimationsOf(context);
     final hasRoute = p.route.isNotEmpty && widget.onTap != null;
 
-    final card = Material(
-      color: c.surface,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
-        side: BorderSide(color: fg.withValues(alpha: 0.45), width: 1),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: hasRoute ? widget.onTap : dismissAnimated,
-        child: Padding(
-          padding: const EdgeInsets.all(12),
+    final card = GlisseGlassSurface(
+      radius: 16,
+      blur: 18,
+      tintColors: c.isDark
+          ? [Color.lerp(const Color(0xAA1F242C), bg, 0.25)!, const Color(0xBE14181E)]
+          : [const Color(0xD8FFFFFF), Color.lerp(const Color(0xCCF2F5F8), bg, 0.20)!],
+      boxShadow: [
+        BoxShadow(
+          color: fg.withValues(alpha: c.isDark ? 0.22 : 0.14),
+          blurRadius: 20,
+          offset: const Offset(0, 8),
+          spreadRadius: -4,
+        ),
+      ],
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          onTap: hasRoute ? widget.onTap : dismissAnimated,
+          child: Padding(
+            padding: const EdgeInsets.all(12),
           child: Row(
             children: [
               Container(
@@ -304,6 +314,7 @@ class _OasisPushBannerState extends State<_OasisPushBannerOverlay>
                 onPressed: dismissAnimated,
               ),
             ],
+          ),
           ),
         ),
       ),

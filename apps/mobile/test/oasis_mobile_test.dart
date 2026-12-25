@@ -18,6 +18,7 @@ import 'package:oasis_mobile/features/machine/machine_detail_page.dart';
 import 'package:oasis_mobile/main.dart';
 import 'package:oasis_mobile/widgets/oasis_glass_motion.dart';
 import 'package:oasis_mobile/widgets/oasis_push_banner.dart';
+import 'package:oasis_mobile/widgets/oasis_ui.dart';
 
 class _FakeSecureStore extends SecureStore {
   final List<ServerProfile> servers;
@@ -988,6 +989,34 @@ void main() {
         final rect = tester.getRect(find.byType(GlassSideRail));
         expect(rect.left, closeTo(0.0, 0.5));
         expect(rect.right, lessThanOrEqualTo(90.0));
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'OverviewPage quick action tiles are centered horizontally inside each panel',
+      (tester) async {
+        await tester.binding.setSurfaceSize(const Size(390, 844));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        await tester.pumpWidget(buildShellApp(size: const Size(390, 844)));
+        await tester.pumpAndSettle();
+
+        for (final label in const ['批量操作', '应用飞行表', '任务进度']) {
+          final textFinder = find.text(label);
+          expect(textFinder, findsOneWidget);
+          final textRect = tester.getRect(textFinder);
+          final panelFinder = find.ancestor(
+            of: textFinder,
+            matching: find.byType(OasisPanel),
+          ).first;
+          final panelRect = tester.getRect(panelFinder);
+          expect(
+            (textRect.center.dx - panelRect.center.dx).abs(),
+            lessThanOrEqualTo(1.5),
+            reason: '$label should be horizontally centered inside its OasisPanel',
+          );
+        }
         expect(tester.takeException(), isNull);
       },
     );

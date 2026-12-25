@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/clock/server_clock_provider.dart';
+import '../../core/native_nav_bridge.dart';
 import '../../core/providers.dart';
 import '../../core/responsive.dart';
 import '../../core/theme.dart';
@@ -112,7 +113,10 @@ class _MachineDetailPageState extends ConsumerState<MachineDetailPage>
           StatusTag(look.label, fg: look.fg, bg: look.bg),
         ],
       ),
-      actions: OasisResponsive.usesVerticalNavigation(context) ? null : actionButtons,
+      actions: (OasisResponsive.usesVerticalNavigation(context) &&
+              !NativeNavBridge.instance.enabled)
+          ? null
+          : actionButtons,
       railActions: actionButtons,
       bottom: TabBar(
         controller: _tabs,

@@ -60,21 +60,24 @@ class OasisPanel extends StatelessWidget {
               ],
       ),
       child: Stack(
+        fit: StackFit.passthrough,
         children: [
           if (c.isDark && !hasCustomColor)
             Positioned(
               top: 0,
-              left: 18,
-              right: 18,
-              height: 0.9,
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    colors: [
-                      Colors.white.withAlpha(0),
-                      c.glassTopSheen,
-                      Colors.white.withAlpha(0),
-                    ],
+              left: 16,
+              right: 16,
+              height: 1.0,
+              child: IgnorePointer(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      colors: [
+                        Colors.white.withAlpha(0),
+                        c.glassTopSheen,
+                        Colors.white.withAlpha(0),
+                      ],
+                    ),
                   ),
                 ),
               ),

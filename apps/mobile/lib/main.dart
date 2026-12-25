@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'core/native_nav_bridge.dart';
 import 'core/providers.dart';
 import 'core/push/background_monitor.dart';
 import 'core/push/push_service.dart';
@@ -43,6 +44,17 @@ class _OasisAppState extends ConsumerState<OasisApp> with WidgetsBindingObserver
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    NativeNavBridge.instance.init(
+      onTabSelected: (index) {
+        if (!mounted) return;
+        _navKey.currentState?.popUntil((r) => r.isFirst);
+        _tabNotifier.value = index;
+      },
+      onNativePop: () {
+        if (!mounted) return;
+        _navKey.currentState?.maybePop();
+      },
+    );
   }
 
   @override
@@ -133,8 +145,14 @@ class _OasisAppState extends ConsumerState<OasisApp> with WidgetsBindingObserver
         activeServer!.accessToken!.isNotEmpty;
     final showShell = hasSession && !_forceServerScreen;
 
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      NativeNavBridge.instance.setThemeMode(themeMode);
+      NativeNavBridge.instance.setShellVisible(showShell);
+    });
+
     return MaterialApp(
       navigatorKey: _navKey,
+      navigatorObservers: [OasisNativeNavObserver()],
       title: 'Oasis',
       debugShowCheckedModeBanner: false,
       theme: OasisTheme.light(),
@@ -202,14 +220,21 @@ class _OasisHomeHost extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final issueCount = ref.watch(issueCountProvider);
+    NativeNavBridge.instance.setBadge(issueCount);
     return ValueListenableBuilder<int>(
       valueListenable: tabNotifier,
-      builder: (_, tab, __) => OasisShell(
-        tab: tab,
-        issueCount: issueCount,
-        onSelectTab: (i) => tabNotifier.value = i,
-        onSwitchServer: onSwitchServer,
-      ),
+      builder: (_, tab, __) {
+        NativeNavBridge.instance.setTab(tab);
+        return OasisShell(
+          tab: tab,
+          issueCount: issueCount,
+          onSelectTab: (i) {
+            tabNotifier.value = i;
+            NativeNavBridge.instance.setTab(i);
+          },
+          onSwitchServer: onSwitchServer,
+        );
+      },
     );
   }
 }
@@ -291,82 +316,101 @@ class _OasisShellState extends State<OasisShell> {
       ],
     );
 
-    if (sideEdge != DuoChromeEdge.none) {
-      final edgeWidth = OasisResponsive.systemSideEdgeWidth(context);
-      final topClearance = OasisResponsive.systemEdgeTopClearance(context);
-      return OasisDepthBackdrop(
-        child: Scaffold(
-          extendBody: false,
-          backgroundColor: c.bg,
-          body: Stack(
-            children: [
-              SafeArea(
+    return ValueListenableBuilder<bool>(
+      valueListenable: NativeNavBridge.instance.enabledNotifier,
+      builder: (_, useNativeIOS, __) {
+        if (useNativeIOS) {
+          return OasisDepthBackdrop(
+            child: Scaffold(
+              extendBody: true,
+              backgroundColor: c.bg,
+              body: SafeArea(
                 top: false,
                 bottom: false,
                 child: tabStack,
               ),
-              Positioned(
-                top: 0,
-                bottom: 0,
-                right: sideEdge == DuoChromeEdge.right ? 0 : null,
-                left: sideEdge == DuoChromeEdge.left ? 0 : null,
-                width: edgeWidth,
-                child: GlassSideRail(
-                  currentIndex: widget.tab,
-                  onTap: widget.onSelectTab,
-                  items: navItems,
-                  foldedEdgeMode: true,
-                  availableWidth: edgeWidth,
-                  topClearance: topClearance,
-                ),
-              ),
-            ],
-          ),
-        ),
-      );
-    }
+            ),
+          );
+        }
 
-    if (expanded) {
-      return OasisDepthBackdrop(
-        child: Scaffold(
-          extendBody: false,
-          backgroundColor: c.bg,
-          body: Row(
-            children: [
-              GlassSideRail(
-                currentIndex: widget.tab,
-                onTap: widget.onSelectTab,
-                items: navItems,
-                extended: extended,
+        if (sideEdge != DuoChromeEdge.none) {
+          final edgeWidth = OasisResponsive.systemSideEdgeWidth(context);
+          final topClearance = OasisResponsive.systemEdgeTopClearance(context);
+          return OasisDepthBackdrop(
+            child: Scaffold(
+              extendBody: false,
+              backgroundColor: c.bg,
+              body: Stack(
+                children: [
+                  SafeArea(
+                    top: false,
+                    bottom: false,
+                    child: tabStack,
+                  ),
+                  Positioned(
+                    top: 0,
+                    bottom: 0,
+                    right: sideEdge == DuoChromeEdge.right ? 0 : null,
+                    left: sideEdge == DuoChromeEdge.left ? 0 : null,
+                    width: edgeWidth,
+                    child: GlassSideRail(
+                      currentIndex: widget.tab,
+                      onTap: widget.onSelectTab,
+                      items: navItems,
+                      foldedEdgeMode: true,
+                      availableWidth: edgeWidth,
+                      topClearance: topClearance,
+                    ),
+                  ),
+                ],
               ),
-              Expanded(
-                child: SafeArea(
-                  left: false,
-                  top: false,
-                  bottom: false,
-                  child: tabStack,
-                ),
-              ),
-            ],
-          ),
-        ),
-      );
-    }
+            ),
+          );
+        }
 
-    return OasisDepthBackdrop(
-      child: Scaffold(
-        extendBody: true,
-        body: SafeArea(
-          top: false,
-          bottom: false,
-          child: tabStack,
-        ),
-        bottomNavigationBar: GlassFloatingDock(
-          currentIndex: widget.tab,
-          onTap: widget.onSelectTab,
-          items: navItems,
-        ),
-      ),
+        if (expanded) {
+          return OasisDepthBackdrop(
+            child: Scaffold(
+              extendBody: false,
+              backgroundColor: c.bg,
+              body: Row(
+                children: [
+                  GlassSideRail(
+                    currentIndex: widget.tab,
+                    onTap: widget.onSelectTab,
+                    items: navItems,
+                    extended: extended,
+                  ),
+                  Expanded(
+                    child: SafeArea(
+                      left: false,
+                      top: false,
+                      bottom: false,
+                      child: tabStack,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        }
+
+        return OasisDepthBackdrop(
+          child: Scaffold(
+            extendBody: true,
+            body: SafeArea(
+              top: false,
+              bottom: false,
+              child: tabStack,
+            ),
+            bottomNavigationBar: GlassFloatingDock(
+              currentIndex: widget.tab,
+              onTap: widget.onSelectTab,
+              items: navItems,
+            ),
+          ),
+        );
+      },
     );
   }
 }

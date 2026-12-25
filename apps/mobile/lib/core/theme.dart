@@ -118,14 +118,14 @@ class OasisColors extends ThemeExtension<OasisColors> {
     blueBg: Color(0xFF172633),
     greyBg: Color(0xFF2A2F35),
     chartTemp: Color(0xFFFF8A5C),
-    glassFill: [Color(0xFF20262E), Color(0xFF161B21)],
-    glassBorder: Color(0x28FFFFFF),
-    glassTopSheen: Color(0x2EFFFFFF),
-    dockShell: [Color(0xC8242B34), Color(0xD615191F)],
-    dockLens: [Color(0x4010B981), Color(0x1E10B981)],
-    dockLensBorder: Color(0x6634D399),
+    glassFill: [Color(0xE0212730), Color(0xEC161B21)],
+    glassBorder: Color(0x36FFFFFF),
+    glassTopSheen: Color(0x47FFFFFF),
+    dockShell: [Color(0x9E2B3038), Color(0xAE1D2127)],
+    dockLens: [Color(0x4D10B981), Color(0x2610B981)],
+    dockLensBorder: Color(0x8834D399),
     dockActive: Color(0xFF34D399),
-    dockInactive: Color(0xB8C9D0D7),
+    dockInactive: Color(0xD9E5EBF0),
   );
 
   static const OasisColors light = OasisColors(
@@ -158,14 +158,14 @@ class OasisColors extends ThemeExtension<OasisColors> {
     blueBg: Color(0xFFEBF2FE),
     greyBg: Color(0xFFE9EDF1),
     chartTemp: Color(0xFFEA580C),
-    glassFill: [Color(0xFFFFFFFF), Color(0xFFF4F6F8)],
-    glassBorder: Color(0x1F000000),
+    glassFill: [Color(0xF5FFFFFF), Color(0xF0F4F6F8)],
+    glassBorder: Color(0x24000000),
     glassTopSheen: Color(0xFFFFFFFF),
-    dockShell: [Color(0xD8FFFFFF), Color(0xE8F1F4F8)],
-    dockLens: [Color(0x28059669), Color(0x14059669)],
-    dockLensBorder: Color(0x55059669),
+    dockShell: [Color(0xA6FFFFFF), Color(0xB8F1F4F8)],
+    dockLens: [Color(0x33059669), Color(0x1A059669)],
+    dockLensBorder: Color(0x66059669),
     dockActive: Color(0xFF059669),
-    dockInactive: Color(0xA6374151),
+    dockInactive: Color(0xCC374151),
   );
 
   @override

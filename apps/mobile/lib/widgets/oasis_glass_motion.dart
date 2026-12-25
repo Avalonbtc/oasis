@@ -1,10 +1,12 @@
 import 'dart:math' as math;
+import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/physics.dart';
 import 'package:flutter/services.dart';
 
+import '../core/native_nav_bridge.dart';
 import '../core/responsive.dart';
 import '../core/theme.dart';
 import 'oasis_ui.dart' show OasisBrandMark;
@@ -224,8 +226,178 @@ class _OasisModalBottomSheetRoute<T> extends ModalBottomSheetRoute<T> {
   }
 }
 
-/// Zero-BackdropFilter locked-120fps optical Liquid Glass bottom sheet container
-/// with specular top highlight rim & drag handle.
+/// Builds a 4x5 color filter matrix combining saturation & brightness boost
+/// matching Glisse's `backdrop-filter: blur(16px) brightness(...) saturate(...)`.
+List<double> _glisseColorMatrix(double saturate, double brightness) {
+  final s = saturate;
+  final b = brightness;
+  const r = 0.2126;
+  const g = 0.7152;
+  const bl = 0.0722;
+  final sr = (1 - s) * r;
+  final sg = (1 - s) * g;
+  final sb = (1 - s) * bl;
+  return <double>[
+    (sr + s) * b, sg * b,       sb * b,       0, 0,
+    sr * b,       (sg + s) * b, sb * b,       0, 0,
+    sr * b,       sg * b,       (sb + s) * b, 0, 0,
+    0,            0,            0,            1, 0,
+  ];
+}
+
+/// Glisse-faithful optical Liquid Glass surface (`https://glisse.kelvinzhang.com/`):
+/// - Real frosted `BackdropFilter` with saturation & brightness boost
+/// - Translucent tinted glass body (`--lg-glass`)
+/// - 135° directional Fresnel specular rim (`_GlisseRimPainter`)
+/// - Crisp top inner catchlight sheen & soft depth shadow
+///
+/// Use on floating chrome (docks, side rails, sheets, pills, push banners) rather
+/// than dozens of scrolling list cards so scrolling stays locked 120fps.
+class GlisseGlassSurface extends StatelessWidget {
+  final Widget child;
+  final double radius;
+  final double blur;
+  final double saturate;
+  final double? brightness;
+  final List<Color>? tintColors;
+  final EdgeInsetsGeometry padding;
+  final List<BoxShadow>? boxShadow;
+
+  const GlisseGlassSurface({
+    super.key,
+    required this.child,
+    this.radius = 24,
+    this.blur = 16.0,
+    this.saturate = 1.65,
+    this.brightness,
+    this.tintColors,
+    this.padding = EdgeInsets.zero,
+    this.boxShadow,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.c;
+    final rm = OasisMotion.reduceMotion(context);
+    final effBrightness = brightness ?? (c.isDark ? 1.06 : 1.02);
+    final fills = tintColors ??
+        (c.isDark
+            ? const [Color(0x942B3038), Color(0xA8181D23)]
+            : const [Color(0xB3FFFFFF), Color(0x9CEEF2F6)]);
+    final rrect = BorderRadius.circular(radius);
+
+    final innerContent = CustomPaint(
+      foregroundPainter: _GlisseRimPainter(
+        radius: radius,
+        isDark: c.isDark,
+      ),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          borderRadius: rrect,
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: fills,
+          ),
+        ),
+        child: Padding(padding: padding, child: child),
+      ),
+    );
+
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: rrect,
+        boxShadow: boxShadow ??
+            [
+              BoxShadow(
+                color: Colors.black.withAlpha(c.isDark ? 135 : 28),
+                blurRadius: 24,
+                offset: const Offset(0, 10),
+                spreadRadius: -4,
+              ),
+            ],
+      ),
+      child: ClipRRect(
+        borderRadius: rrect,
+        child: rm
+            ? innerContent
+            : BackdropFilter(
+                filter: ImageFilter.compose(
+                  outer: ImageFilter.blur(sigmaX: blur, sigmaY: blur),
+                  inner: ColorFilter.matrix(
+                    _glisseColorMatrix(saturate, effBrightness),
+                  ),
+                ),
+                child: innerContent,
+              ),
+      ),
+    );
+  }
+}
+
+class _GlisseRimPainter extends CustomPainter {
+  final double radius;
+  final bool isDark;
+
+  const _GlisseRimPainter({required this.radius, required this.isDark});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rect = Offset.zero & size;
+    final rrect = RRect.fromRectAndRadius(
+      rect.deflate(0.6),
+      Radius.circular(math.max(0, radius - 0.6)),
+    );
+    final rimPaint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.15
+      ..shader = LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: isDark
+            ? const [
+                Color(0xA6FFFFFF), // overhead Fresnel catchlight
+                Color(0x28FFFFFF), // translucent grazing edge
+                Color(0x14FFFFFF), // shadow side
+                Color(0x52FFFFFF), // soft refracted bounce light
+              ]
+            : const [
+                Color(0xF0FFFFFF),
+                Color(0x55FFFFFF),
+                Color(0x24000000),
+                Color(0xB8FFFFFF),
+              ],
+        stops: const [0.0, 0.34, 0.68, 1.0],
+      ).createShader(rect);
+    canvas.drawRRect(rrect, rimPaint);
+
+    // Subtle crisp inner highlight line along the top bezel
+    final inset = math.min(radius * 0.7, size.width * 0.25);
+    if (size.width > inset * 2 + 8) {
+      final linePaint = Paint()
+        ..strokeWidth = 0.9
+        ..shader = LinearGradient(
+          colors: [
+            Colors.white.withAlpha(0),
+            Colors.white.withAlpha(isDark ? 115 : 190),
+            Colors.white.withAlpha(0),
+          ],
+        ).createShader(Rect.fromLTWH(inset, 0, size.width - inset * 2, 1));
+      canvas.drawLine(
+        Offset(inset, 1.25),
+        Offset(size.width - inset, 1.25),
+        linePaint,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(_GlisseRimPainter oldDelegate) =>
+      oldDelegate.radius != radius || oldDelegate.isDark != isDark;
+}
+
+/// Glisse-faithful frosted Liquid Glass bottom sheet container
+/// with specular Fresnel rim & drag handle.
 class GlassBottomSheetShell extends StatelessWidget {
   final Widget child;
   final double radius;
@@ -264,80 +436,39 @@ class GlassBottomSheetShell extends StatelessWidget {
             maxHeight: maxH,
           ),
           child: RepaintBoundary(
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(radius),
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: c.isDark
-                      ? const [
-                          Color(0xF5222932),
-                          Color(0xF815191F),
-                        ]
-                      : const [
-                          Color(0xF8FFFFFF),
-                          Color(0xFAF2F5F8),
-                        ],
+            child: GlisseGlassSurface(
+              radius: radius,
+              blur: 20,
+              tintColors: c.isDark
+                  ? const [Color(0xD8222831), Color(0xE814181E)]
+                  : const [Color(0xDCFFFFFF), Color(0xE6F2F5F8)],
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withAlpha(c.isDark ? 160 : 34),
+                  blurRadius: 30,
+                  offset: const Offset(0, 12),
+                  spreadRadius: -4,
                 ),
-                border: Border.all(
-                  color: c.isDark
-                      ? Colors.white.withAlpha(42)
-                      : Colors.black.withAlpha(22),
-                  width: 0.9,
-                ),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withAlpha(c.isDark ? 150 : 30),
-                    blurRadius: 28,
-                    offset: const Offset(0, 12),
-                    spreadRadius: -4,
-                  ),
-                ],
-              ),
-              child: Stack(
+              ],
+              padding: padding,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  if (c.isDark)
-                    Positioned(
-                      top: 0,
-                      left: 28,
-                      right: 28,
-                      height: 1,
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            colors: [
-                              Colors.white.withAlpha(0),
-                              Colors.white.withAlpha(115),
-                              Colors.white.withAlpha(0),
-                            ],
-                          ),
-                        ),
+                  Center(
+                    child: Container(
+                      width: 36,
+                      height: 4,
+                      margin: const EdgeInsets.only(bottom: 12),
+                      decoration: BoxDecoration(
+                        color: c.isDark
+                            ? Colors.white.withAlpha(72)
+                            : Colors.black.withAlpha(46),
+                        borderRadius: BorderRadius.circular(999),
                       ),
                     ),
-                  Padding(
-                    padding: padding,
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Center(
-                          child: Container(
-                            width: 36,
-                            height: 4,
-                            margin: const EdgeInsets.only(bottom: 12),
-                            decoration: BoxDecoration(
-                              color: c.isDark
-                                  ? Colors.white.withAlpha(64)
-                                  : Colors.black.withAlpha(42),
-                              borderRadius: BorderRadius.circular(999),
-                            ),
-                          ),
-                        ),
-                        Flexible(child: child),
-                      ],
-                    ),
                   ),
+                  Flexible(child: child),
                 ],
               ),
             ),
@@ -363,18 +494,12 @@ class GlassPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final c = context.c;
-    final body = DecoratedBox(
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(999),
-        gradient: LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: c.glassFill,
-        ),
-        border: Border.all(color: c.glassBorder, width: 0.85),
-      ),
-      child: Padding(padding: padding, child: child),
+    final body = GlisseGlassSurface(
+      radius: 999,
+      blur: 14,
+      padding: padding,
+      boxShadow: const [],
+      child: child,
     );
     if (onTap == null) return body;
     return Material(
@@ -509,55 +634,23 @@ class _GlassFloatingDockState extends State<GlassFloatingDock>
             height: 64,
             child: Stack(
               children: [
-                // Zero-BackdropFilter optical glass dock shell (locked 120fps)
+                // Glisse-faithful frosted Liquid Glass dock shell
                 Positioned.fill(
                   child: RepaintBoundary(
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(999),
-                        gradient: LinearGradient(
-                          begin: Alignment.topCenter,
-                          end: Alignment.bottomCenter,
-                          colors: c.dockShell,
+                    child: GlisseGlassSurface(
+                      radius: 999,
+                      blur: 18,
+                      saturate: 1.7,
+                      tintColors: c.dockShell,
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withAlpha(c.isDark ? 160 : 32),
+                          blurRadius: 26,
+                          offset: const Offset(0, 10),
+                          spreadRadius: -4,
                         ),
-                        border: Border.all(
-                          color: c.isDark
-                              ? Colors.white.withAlpha(54)
-                              : Colors.black.withAlpha(24),
-                          width: 0.9,
-                        ),
-                        boxShadow: [
-                          BoxShadow(
-                            color: Colors.black.withAlpha(c.isDark ? 160 : 30),
-                            blurRadius: 24,
-                            offset: const Offset(0, 10),
-                            spreadRadius: -4,
-                          ),
-                        ],
-                      ),
-                      child: c.isDark
-                          ? Stack(
-                              children: [
-                                Positioned(
-                                  top: 0,
-                                  left: 28,
-                                  right: 28,
-                                  height: 1.1,
-                                  child: DecoratedBox(
-                                    decoration: BoxDecoration(
-                                      gradient: LinearGradient(
-                                        colors: [
-                                          Colors.white.withAlpha(0),
-                                          Colors.white.withAlpha(120),
-                                          Colors.white.withAlpha(0),
-                                        ],
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            )
-                          : null,
+                      ],
+                      child: const SizedBox.expand(),
                     ),
                   ),
                 ),
@@ -1853,9 +1946,29 @@ class OasisSubPageScaffold extends StatelessWidget {
     final expanded = OasisResponsive.isExpanded(context);
     final canPop = Navigator.of(context).canPop() || onBack != null;
     final handleBack = onBack ?? () => Navigator.of(context).maybePop();
+    final useNativeIOS = NativeNavBridge.instance.enabled;
 
     final Widget content;
-    if (sideEdge != DuoChromeEdge.none) {
+    if (useNativeIOS) {
+      content = Scaffold(
+        backgroundColor: backgroundColor,
+        appBar: AppBar(
+          automaticallyImplyLeading: false,
+          leading: canPop && sideEdge == DuoChromeEdge.none
+              ? const SizedBox.shrink()
+              : null,
+          leadingWidth: canPop && sideEdge == DuoChromeEdge.none ? 52 : null,
+          title: title,
+          actions: actions,
+          bottom: bottom,
+        ),
+        body: SafeArea(
+          top: false,
+          bottom: false,
+          child: body,
+        ),
+      );
+    } else if (sideEdge != DuoChromeEdge.none) {
       final edgeWidth = OasisResponsive.systemSideEdgeWidth(context);
       final topClearance = OasisResponsive.systemEdgeTopClearance(context);
       final hasRailActions = railActions != null && railActions!.isNotEmpty;

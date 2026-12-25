@@ -3,6 +3,8 @@ import 'dart:ui' show DisplayFeatureType;
 
 import 'package:flutter/material.dart';
 
+import 'native_nav_bridge.dart';
+
 enum DuoChromeEdge { none, left, right }
 
 /// Responsive layout breakpoints and geometry helpers for standard phones,
@@ -121,10 +123,10 @@ class OasisResponsive {
   }
 
   /// Bottom scroll padding: roomy under the floating dock on compact phones,
-  /// slim when navigation moves into the vertical sidebar on Duo folded or unfolded screens.
+  /// slim when navigation moves into native iOS chrome or vertical sidebar.
   static double bottomScrollPadding(BuildContext context) {
     final bottomInset = MediaQuery.paddingOf(context).bottom;
-    return usesVerticalNavigation(context)
+    return (NativeNavBridge.instance.enabled || usesVerticalNavigation(context))
         ? math.max(24.0, bottomInset + 16.0)
         : math.max(108.0, bottomInset + 96.0);
   }
