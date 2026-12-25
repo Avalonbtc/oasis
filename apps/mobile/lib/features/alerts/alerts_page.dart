@@ -31,8 +31,9 @@ class _AlertsPageState extends ConsumerState<AlertsPage> {
     try {
       await api.sendTestAlert();
       if (mounted) {
-        showOasisSnack(context, '已下发服务端测试推送（SSE 实时横幅 + 记录入库）');
+        showOasisSnack(context, '已下发服务端 APNs/FCM 测试推送，稍后顶部会弹出系统通知');
         ref.invalidate(alertDeliveriesProvider);
+        ref.invalidate(alertChannelsProvider);
       }
     } catch (e) {
       if (mounted) showOasisSnack(context, '发送失败：$e', isError: true);
@@ -54,7 +55,7 @@ class _AlertsPageState extends ConsumerState<AlertsPage> {
     if (mounted) {
       showOasisSnack(
         context,
-        granted ? '已发送系统通知栏弹窗，下拉状态栏查看' : '请先在系统设置中允许 Oasis 通知权限',
+        granted ? '已触发系统通知栏测试，查看顶部横幅或下拉通知中心' : '请先在系统设置中允许 Oasis 通知权限',
         isError: !granted,
       );
     }

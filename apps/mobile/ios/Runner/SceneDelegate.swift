@@ -577,6 +577,19 @@ final class OasisNativeShellCoordinator: NSObject, UITabBarControllerDelegate, U
   ) {
     let atRoot = navigationController.viewControllers.first === viewController
     navigationController.setNavigationBarHidden(atRoot, animated: animated)
+
+    guard let tabIdx = navControllers.firstIndex(where: { $0 === navigationController }) else {
+      return
+    }
+    let newDepth = max(0, navigationController.viewControllers.count - 1)
+    let oldDepth = navDepthByIndex[tabIdx] ?? 0
+    if newDepth != oldDepth {
+      navDepthByIndex[tabIdx] = newDepth
+      if !syncingFromFlutter && newDepth < oldDepth {
+        channel.invokeMethod("onNativePop", arguments: oldDepth - newDepth)
+      }
+    }
+    syncSafeAreaInsets()
   }
 
   func navigationController(
@@ -584,17 +597,10 @@ final class OasisNativeShellCoordinator: NSObject, UITabBarControllerDelegate, U
     didShow viewController: UIViewController,
     animated: Bool
   ) {
-    guard let tabIdx = navControllers.firstIndex(where: { $0 === navigationController }) else {
-      return
+    if let tabIdx = navControllers.firstIndex(where: { $0 === navigationController }) {
+      navDepthByIndex[tabIdx] = max(0, navigationController.viewControllers.count - 1)
     }
-    let newDepth = max(0, navigationController.viewControllers.count - 1)
-    let oldDepth = navDepthByIndex[tabIdx] ?? 0
-    navDepthByIndex[tabIdx] = newDepth
     syncSafeAreaInsets()
-
-    if !syncingFromFlutter && newDepth < oldDepth {
-      channel.invokeMethod("onNativePop", arguments: oldDepth - newDepth)
-    }
   }
 }
 

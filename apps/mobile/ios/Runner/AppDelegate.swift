@@ -99,20 +99,9 @@ import UserNotifications
     willPresent notification: UNNotification,
     withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
   ) {
-    let content = notification.request.content
-    let userInfo = content.userInfo
-    let payload: [String: String] = [
-      "title": content.title,
-      "body": content.body,
-      "route": (userInfo["route"] as? String) ?? "",
-      "event": (userInfo["event"] as? String) ?? "info",
-      "delivery_id": (userInfo["delivery_id"] as? String) ?? "",
-    ]
-    DispatchQueue.main.async { [weak self] in
-      self?.apnsChannel?.invokeMethod("onForegroundNotification", arguments: payload)
-    }
-    // Suppress native system foreground banner so Oasis's in-app Liquid Glass banner doesn't double-stack.
-    completionHandler([.sound, .badge])
+    // Always present real iOS system banner + Notification Center entry in foreground
+    // for both local tests and remote APNs alerts (no duplicate Flutter overlay banner).
+    completionHandler([.banner, .list, .sound, .badge])
   }
 
   override func userNotificationCenter(

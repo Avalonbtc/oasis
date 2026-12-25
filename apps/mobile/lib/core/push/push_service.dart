@@ -52,6 +52,8 @@ class PushService {
   String cloudStatusText = '未绑定云通道';
   bool _cloudInitialized = false;
   OasisApiClient? _boundApi;
+  OasisApiClient? _lastSyncedApi;
+  bool _syncingToken = false;
   String? _lastSyncedToken;
   String? _lastSyncedPlatform;
   bool _lastSyncedSandbox = false;
@@ -374,6 +376,21 @@ class PushService {
     String token, {
     bool apnsSandbox = false,
   }) async {
+    if (_syncingToken) return false;
+    final recent = _lastTokenSyncAt != null &&
+        DateTime.now().difference(_lastTokenSyncAt!) <
+            const Duration(seconds: 60);
+    if (_tokenSyncedToBoundServer &&
+        recent &&
+        identical(api, _lastSyncedApi) &&
+        platform == _lastSyncedPlatform &&
+        token == _lastSyncedToken &&
+        apnsSandbox == _lastSyncedSandbox) {
+      return true;
+    }
+
+    _syncingToken = true;
+    _lastSyncedApi = api;
     _lastSyncedPlatform = platform;
     _lastSyncedToken = token;
     _lastSyncedSandbox = apnsSandbox;
@@ -389,6 +406,8 @@ class PushService {
     } catch (_) {
       _tokenSyncedToBoundServer = false;
       return false;
+    } finally {
+      _syncingToken = false;
     }
   }
 
@@ -406,9 +425,14 @@ class PushService {
 
   void handleIncomingAlert(OasisPushPayload payload, {String? dedupId}) {
     if (!markSeen(dedupId)) return;
-    if (isForeground && onForegroundBanner != null) {
-      onForegroundBanner!(payload);
-      return;
+    if (isForeground) {
+      // On iOS with APNs registered, AppDelegate.willPresent displays the real
+      // system banner + Notification Center entry; skip duplicate Flutter overlay.
+      if (!kIsWeb && Platform.isIOS && cloudPushReady) return;
+      if (onForegroundBanner != null) {
+        onForegroundBanner!(payload);
+        return;
+      }
     }
     showLocalNotification(payload);
   }
@@ -449,6 +473,11 @@ class PushService {
             styleInformation: BigTextStyleInformation(payload.body),
           ),
           iOS: DarwinNotificationDetails(
+            presentAlert: true,
+            presentBanner: true,
+            presentList: true,
+            presentSound: true,
+            presentBadge: true,
             interruptionLevel: isRecovery
                 ? InterruptionLevel.active
                 : InterruptionLevel.timeSensitive,
@@ -467,5 +496,8 @@ class PushService {
     isForeground = true;
     permissionNotifier.value = false;
     _lastTokenSyncAt = null;
+    _lastSyncedApi = null;
+    _syncingToken = false;
+    _tokenSyncedToBoundServer = false;
   }
 }
