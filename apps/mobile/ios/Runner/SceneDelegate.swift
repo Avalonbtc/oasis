@@ -8,13 +8,13 @@ import UIKit
 /// for genuine iOS 26/27 Liquid Glass bars and iPhone Duo vertical sidebars.
 final class OasisRootContainerViewController: UIViewController {
   let flutterVC: FlutterViewController
-  let tabBarController: UITabBarController
+  let shellTabController: UITabBarController
   let chromeOverlayView: OasisChromeOverlayView
-  weak var coordinator: OasisNativeShellCoordinator?
+  weak var shellCoordinator: OasisNativeShellCoordinator?
 
   init(flutterVC: FlutterViewController, tabBarController: UITabBarController) {
     self.flutterVC = flutterVC
-    self.tabBarController = tabBarController
+    self.shellTabController = tabBarController
     self.chromeOverlayView = OasisChromeOverlayView()
     super.init(nibName: nil, bundle: nil)
     self.chromeOverlayView.tabBarController = tabBarController
@@ -54,18 +54,18 @@ final class OasisRootContainerViewController: UIViewController {
     ])
 
     // Child 1: native UITabBarController hosting transparent UINavigationControllers.
-    addChild(tabBarController)
-    tabBarController.view.backgroundColor = .clear
-    tabBarController.view.isOpaque = false
-    tabBarController.view.translatesAutoresizingMaskIntoConstraints = false
-    chromeOverlayView.addSubview(tabBarController.view)
+    addChild(shellTabController)
+    shellTabController.view.backgroundColor = .clear
+    shellTabController.view.isOpaque = false
+    shellTabController.view.translatesAutoresizingMaskIntoConstraints = false
+    chromeOverlayView.addSubview(shellTabController.view)
     NSLayoutConstraint.activate([
-      tabBarController.view.leadingAnchor.constraint(equalTo: chromeOverlayView.leadingAnchor),
-      tabBarController.view.trailingAnchor.constraint(equalTo: chromeOverlayView.trailingAnchor),
-      tabBarController.view.topAnchor.constraint(equalTo: chromeOverlayView.topAnchor),
-      tabBarController.view.bottomAnchor.constraint(equalTo: chromeOverlayView.bottomAnchor),
+      shellTabController.view.leadingAnchor.constraint(equalTo: chromeOverlayView.leadingAnchor),
+      shellTabController.view.trailingAnchor.constraint(equalTo: chromeOverlayView.trailingAnchor),
+      shellTabController.view.topAnchor.constraint(equalTo: chromeOverlayView.topAnchor),
+      shellTabController.view.bottomAnchor.constraint(equalTo: chromeOverlayView.bottomAnchor),
     ])
-    tabBarController.didMove(toParent: self)
+    shellTabController.didMove(toParent: self)
   }
 
   override var childForStatusBarStyle: UIViewController? { flutterVC }
@@ -74,12 +74,12 @@ final class OasisRootContainerViewController: UIViewController {
 
   override func viewDidLayoutSubviews() {
     super.viewDidLayoutSubviews()
-    coordinator?.syncSafeAreaInsets()
+    shellCoordinator?.syncSafeAreaInsets()
   }
 
   override func viewSafeAreaInsetsDidChange() {
     super.viewSafeAreaInsetsDidChange()
-    coordinator?.syncSafeAreaInsets()
+    shellCoordinator?.syncSafeAreaInsets()
   }
 
   override func viewWillTransition(
@@ -88,9 +88,9 @@ final class OasisRootContainerViewController: UIViewController {
   ) {
     super.viewWillTransition(to: size, with: coordinator)
     coordinator.animate(alongsideTransition: { [weak self] _ in
-      self?.coordinator?.syncSafeAreaInsets()
+      self?.shellCoordinator?.syncSafeAreaInsets()
     }, completion: { [weak self] _ in
-      self?.coordinator?.syncSafeAreaInsets()
+      self?.shellCoordinator?.syncSafeAreaInsets()
     })
   }
 }
@@ -261,7 +261,7 @@ final class OasisNativeShellCoordinator: NSObject, UITabBarControllerDelegate, U
     )
     super.init()
 
-    rootContainer.coordinator = self
+    rootContainer.shellCoordinator = self
     flutterVC.view.backgroundColor = Self.obsidianBg
     flutterVC.edgesForExtendedLayout = .all
     flutterVC.extendedLayoutIncludesOpaqueBars = true
