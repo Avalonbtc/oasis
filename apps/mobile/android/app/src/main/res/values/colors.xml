@@ -2,4 +2,5 @@
 <resources>
     <color name="oasis_emerald">#10B981</color>
     <color name="oasis_obsidian">#0A0A0A</color>
+    <color name="ic_launcher_background">#0A0A0A</color>
 </resources>
