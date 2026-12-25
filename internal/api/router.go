@@ -41,6 +41,7 @@ type Dependencies struct {
 	Hub                 *agenthub.Hub
 	Stream              *stream.Hub
 	Notify              *notify.Engine
+	PushRelay           http.Handler
 	Schedules           *schedules.Service
 	Telemetry           TelemetryReader
 	TelemetryCacheEpoch *CacheEpoch
@@ -156,6 +157,10 @@ func NewServer(cfg ServerConfig, deps Dependencies, logger *slog.Logger) (http.H
 	}
 	outer.HandleFunc("POST /api/v1/enroll", s.handleEnroll)
 	outer.HandleFunc("GET /install.sh", s.handleInstallScript)
+	if deps.PushRelay != nil {
+		outer.Handle("POST /api/v1/push-relay/send", deps.PushRelay)
+		outer.Handle("GET /api/v1/push-relay/health", deps.PushRelay)
+	}
 	if cfg.WebDistDir != "" {
 		spaHandler := GzipMiddleware(newSPAHandler(cfg.WebDistDir))
 		outer.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {

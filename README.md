@@ -127,8 +127,11 @@ curl -fsSL "https://your-controller.example.com/install.sh" | sudo bash -s -- \
 | `OASIS_SUM_WORK_DIR` | 否 | `/var/lib/oasis/sum` | SUM XML / 日志与回滚文件目录（自动保留 30 天） |
 | `OASIS_RAW_RETENTION_HOURS` | 否 | `24` | 原始指标分区保留小时数 |
 | `OASIS_MINUTE_RETENTION_DAYS` | 否 | `14` | 5 分钟聚合数据保留天数 |
-| `APNS_KEY_ID` / `APNS_TEAM_ID` / `APNS_BUNDLE_ID` / `APNS_PRIVATE_KEY_PATH` | 否 | — | 可选：iOS APNs HTTP/2 推送配置 |
-| `FCM_PROJECT_ID` / `FCM_CREDENTIALS_FILE` | 否 | — | 可选：Android FCM HTTP v1 推送配置 |
+| `OASIS_PUSH_RELAY_URL` | 否 | 官方 Relay 地址 | 自建主控默认通过无状态 Push Relay 转发熄屏推送（搭配官方 App 开箱即用）；设为 `disabled` 可禁用 |
+| `OASIS_PUSH_RELAY_SERVER` | 否 | `false` | 设为 `true` 时在当前主控暴露 `/api/v1/push-relay/*`（仅转发，不落库） |
+| `OASIS_PUSH_RELAY_TOKEN` | 否 | — | 可选：Push Relay Bearer 鉴权令牌 |
+| `APNS_KEY_ID` / `APNS_TEAM_ID` / `APNS_BUNDLE_ID` / `APNS_PRIVATE_KEY_PATH` | 否 | — | 可选：iOS APNs HTTP/2 直连推送配置 |
+| `FCM_PROJECT_ID` / `FCM_CREDENTIALS_FILE` | 否 | — | 可选：Android FCM HTTP v1 直连推送配置 |
 | `OASIS_PUSH_PROXY` | 否 | — | 可选：推送出站代理（如 `socks5://127.0.0.1:1080`） |
 
 ---

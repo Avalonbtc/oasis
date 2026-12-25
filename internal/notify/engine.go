@@ -448,6 +448,7 @@ func (e *Engine) ChannelStatus(ctx context.Context, userIDStr string) (ChannelSt
 		APNSConfigured:    e.cfg.APNSSender != nil,
 		FCMConfigured:     e.cfg.FCMSender != nil,
 		ProxyConfigured:   e.cfg.ProxyConfigured,
+		RelayConfigured:   isRelaySender(e.cfg.APNSSender) || isRelaySender(e.cfg.FCMSender),
 		RegisteredDevices: []RegisteredPushDevice{},
 	}
 	if s, ok := e.cfg.APNSSender.(*APNSSender); ok && s != nil {
