@@ -5,6 +5,8 @@ bin/
 *.tar.gz
 *.log
 coverage.out
+deploy/cf-push-relay/node_modules/
+deploy/cf-push-relay/.wrangler/
 
 # Local environment & secrets
 .env

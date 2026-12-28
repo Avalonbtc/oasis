@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/signal"
 	"strconv"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -60,6 +61,8 @@ func main() {
 		err = runGenerateKey()
 	case "openapi":
 		err = runOpenAPI(os.Args[2:])
+	case "push-relay":
+		err = runPushRelay(logger)
 	default:
 		usage()
 		os.Exit(2)
@@ -72,7 +75,7 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "Usage: oasis-server <serve|migrate|create-admin|create-viewer|delete-user|generate-key|openapi> [flags]")
+	fmt.Fprintln(os.Stderr, "Usage: oasis-server <serve|migrate|create-admin|create-viewer|delete-user|generate-key|openapi|push-relay> [flags]")
 }
 
 func runServe(logger *slog.Logger) error {
@@ -114,33 +117,51 @@ func runServe(logger *slog.Logger) error {
 	sseHub := stream.NewHub()
 
 	pushProxy := os.Getenv("OASIS_PUSH_PROXY")
-	var apnsSender, fcmSender notify.PushSender
-	if keyID, teamID, bundleID, keyPath := os.Getenv("APNS_KEY_ID"), os.Getenv("APNS_TEAM_ID"), os.Getenv("APNS_BUNDLE_ID"), os.Getenv("APNS_PRIVATE_KEY_PATH"); keyID != "" && teamID != "" && bundleID != "" && keyPath != "" {
-		s, err := notify.NewAPNSSender(notify.APNSConfig{
-			KeyID:          keyID,
-			TeamID:         teamID,
-			BundleID:       bundleID,
-			PrivateKeyPath: keyPath,
-			ProxyURL:       pushProxy,
+	apnsSender, fcmSender := loadDirectPushSenders(pushProxy, logger)
+
+	relayServerEnabled := envBool("OASIS_PUSH_RELAY_SERVER")
+	relayToken := strings.TrimSpace(os.Getenv("OASIS_PUSH_RELAY_TOKEN"))
+	var pushRelayHandler http.Handler
+	if relayServerEnabled && (apnsSender != nil || fcmSender != nil) {
+		pushRelayHandler = notify.NewRelayHandler(notify.RelayServerConfig{
+			APNSSender: apnsSender,
+			FCMSender:  fcmSender,
+			AuthToken:  relayToken,
+			TrustProxy: trustProxy,
+			Logger:     logger,
 		})
-		if err != nil {
-			logger.Warn("APNs sender disabled", "err", err)
-		} else {
-			apnsSender = s
-			logger.Info("APNs HTTP/2 sender enabled", "bundle_id", bundleID)
-		}
+		logger.Info("push relay endpoint enabled", "apns", apnsSender != nil, "fcm", fcmSender != nil, "auth_required", relayToken != "")
+	} else if relayServerEnabled {
+		logger.Warn("OASIS_PUSH_RELAY_SERVER=true but neither APNs nor FCM direct credentials loaded")
 	}
-	if credFile := os.Getenv("FCM_CREDENTIALS_FILE"); credFile != "" {
-		s, err := notify.NewFCMSender(notify.FCMConfig{
-			ProjectID:       os.Getenv("FCM_PROJECT_ID"),
-			CredentialsFile: credFile,
-			ProxyURL:        pushProxy,
-		})
-		if err != nil {
-			logger.Warn("FCM sender disabled", "err", err)
-		} else {
-			fcmSender = s
-			logger.Info("FCM HTTP v1 sender enabled")
+
+	if apnsSender == nil || fcmSender == nil {
+		relayURL := strings.TrimSpace(os.Getenv("OASIS_PUSH_RELAY_URL"))
+		switch strings.ToLower(relayURL) {
+		case "disabled", "none", "off", "false":
+			relayURL = ""
+		case "":
+			if !relayServerEnabled {
+				relayURL = notify.DefaultPushRelayURL
+			}
+		}
+		if relayURL != "" {
+			rs, err := notify.NewRelaySender(notify.RelayClientConfig{
+				Endpoint:  relayURL,
+				AuthToken: relayToken,
+				ProxyURL:  pushProxy,
+			})
+			if err != nil {
+				logger.Warn("push relay client disabled", "err", err)
+			} else {
+				if apnsSender == nil {
+					apnsSender = rs
+				}
+				if fcmSender == nil {
+					fcmSender = rs
+				}
+				logger.Info("push relay client enabled", "endpoint", rs.Endpoint())
+			}
 		}
 	}
 
@@ -388,6 +409,7 @@ func runServe(logger *slog.Logger) error {
 		Hub:       hub,
 		Stream:    sseHub,
 		Notify:    notifyEngine,
+		PushRelay: pushRelayHandler,
 		Schedules: schedSvc,
 		Telemetry: telemetryReader,
 	}, logger)
@@ -587,6 +609,90 @@ func (r machineNameResolver) ResolveMachineName(ctx context.Context, machineID u
 		return ""
 	}
 	return mv.Name
+}
+
+func loadDirectPushSenders(pushProxy string, logger *slog.Logger) (notify.PushSender, notify.PushSender) {
+	var apnsSender, fcmSender notify.PushSender
+	if keyID, teamID, bundleID, keyPath := os.Getenv("APNS_KEY_ID"), os.Getenv("APNS_TEAM_ID"), os.Getenv("APNS_BUNDLE_ID"), os.Getenv("APNS_PRIVATE_KEY_PATH"); keyID != "" && teamID != "" && bundleID != "" && keyPath != "" {
+		s, err := notify.NewAPNSSender(notify.APNSConfig{
+			KeyID:          keyID,
+			TeamID:         teamID,
+			BundleID:       bundleID,
+			PrivateKeyPath: keyPath,
+			ProxyURL:       pushProxy,
+		})
+		if err != nil {
+			logger.Warn("APNs sender disabled", "err", err)
+		} else {
+			apnsSender = s
+			logger.Info("APNs HTTP/2 sender enabled", "bundle_id", bundleID)
+		}
+	}
+	if credFile := os.Getenv("FCM_CREDENTIALS_FILE"); credFile != "" {
+		s, err := notify.NewFCMSender(notify.FCMConfig{
+			ProjectID:       os.Getenv("FCM_PROJECT_ID"),
+			CredentialsFile: credFile,
+			ProxyURL:        pushProxy,
+		})
+		if err != nil {
+			logger.Warn("FCM sender disabled", "err", err)
+		} else {
+			fcmSender = s
+			logger.Info("FCM HTTP v1 sender enabled")
+		}
+	}
+	return apnsSender, fcmSender
+}
+
+func runPushRelay(logger *slog.Logger) error {
+	listenAddr := envOr("OASIS_LISTEN_ADDR", ":8090")
+	pushProxy := os.Getenv("OASIS_PUSH_PROXY")
+	trustProxy := envBool("OASIS_TRUST_PROXY")
+	authToken := strings.TrimSpace(os.Getenv("OASIS_PUSH_RELAY_TOKEN"))
+
+	apnsSender, fcmSender := loadDirectPushSenders(pushProxy, logger)
+	if apnsSender == nil && fcmSender == nil {
+		return errors.New("at least one of APNS_* or FCM_* credentials must be configured for push-relay")
+	}
+
+	handler := notify.NewRelayHandler(notify.RelayServerConfig{
+		APNSSender: apnsSender,
+		FCMSender:  fcmSender,
+		AuthToken:  authToken,
+		TrustProxy: trustProxy,
+		Logger:     logger,
+	})
+
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+
+	srv := &http.Server{
+		Addr:              listenAddr,
+		Handler:           handler,
+		BaseContext:       func(net.Listener) context.Context { return ctx },
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       15 * time.Second,
+		WriteTimeout:      25 * time.Second,
+		IdleTimeout:       60 * time.Second,
+	}
+
+	errCh := make(chan error, 1)
+	go func() {
+		logger.Info("oasis push-relay listening", "addr", listenAddr, "apns", apnsSender != nil, "fcm", fcmSender != nil, "auth_required", authToken != "")
+		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			errCh <- err
+		}
+		close(errCh)
+	}()
+
+	select {
+	case err := <-errCh:
+		return err
+	case <-ctx.Done():
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		return srv.Shutdown(shutdownCtx)
+	}
 }
 
 func envOr(key, fallback string) string {

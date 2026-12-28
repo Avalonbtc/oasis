@@ -33,7 +33,13 @@ OASIS_MASTER_KEY=${MASTER_KEY}
 OASIS_AGENT_BIN_DIR=${INSTALL_ROOT}/current/agents
 OASIS_INSECURE_COOKIE=false
 OASIS_TRUST_PROXY=true
-# Optional APNs / FCM push settings:
+# Optional APNs / FCM push settings (configure OASIS_PUSH_RELAY_URL with your
+# stateless Cloudflare Worker Push Relay so the official App works with zero key setup):
+# OASIS_PUSH_RELAY_URL=https://oasis-push-relay.<your-subdomain>.workers.dev/api/v1/push-relay/send
+# OASIS_PUSH_RELAY_TOKEN=
+# Set OASIS_PUSH_RELAY_URL=disabled to opt out of Push Relay.
+# To host your own Push Relay endpoint with direct Apple/Google credentials:
+# OASIS_PUSH_RELAY_SERVER=false
 # APNS_KEY_ID=
 # APNS_TEAM_ID=
 # APNS_BUNDLE_ID=

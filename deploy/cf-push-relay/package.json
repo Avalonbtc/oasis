@@ -1,0 +1,17 @@
+{
+  "name": "oasis-push-relay",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "deploy": "wrangler deploy"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4.20250401.0",
+    "typescript": "^5.8.2",
+    "vitest": "^3.2.0",
+    "wrangler": "^4.10.0"
+  }
+}

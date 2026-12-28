@@ -89,6 +89,7 @@ type ChannelStatus struct {
 	FCMConfigured     bool                   `json:"fcm_configured"`
 	FCMProjectID      string                 `json:"fcm_project_id,omitempty"`
 	ProxyConfigured   bool                   `json:"proxy_configured"`
+	RelayConfigured   bool                   `json:"relay_configured,omitempty"`
 	RegisteredDevices []RegisteredPushDevice `json:"registered_devices"`
 }
 
