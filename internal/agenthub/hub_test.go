@@ -67,6 +67,33 @@ func (m *memHubRepo) addMachine(id uuid.UUID, name, group, rawToken string) {
 	}
 }
 
+func (m *memHubRepo) ListOnlineMachines(_ context.Context) ([]OnlineMachineRecord, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var out []OnlineMachineRecord
+	for id, st := range m.statuses {
+		if !st.Online {
+			continue
+		}
+		var name, group string
+		for _, ma := range m.tokens {
+			if ma.ID == id {
+				name = ma.Name
+				group = ma.GroupName
+				break
+			}
+		}
+		out = append(out, OnlineMachineRecord{
+			ID:              id,
+			Name:            name,
+			GroupName:       group,
+			LastHeartbeatAt: st.LastHeartbeatAt,
+			LastOnlineAt:    st.LastOnlineAt,
+		})
+	}
+	return out, nil
+}
+
 func (m *memHubRepo) GetMachineByAgentTokenHash(_ context.Context, tokenHash string) (MachineAuth, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -768,4 +795,71 @@ func TestHubHydratesStaticSystemFieldsAndCleansOfflineLiveTelemetry(t *testing.T
 		t.Fatal("expected liveTelemetry entry deleted on persistOffline")
 	}
 	_ = ws.Close(websocket.StatusNormalClosure, "")
+}
+
+func TestReconcileStaleOnlineMarksDisconnectedOffline(t *testing.T) {
+	repo := newMemHubRepo()
+	connectedID := uuid.New()
+	staleID := uuid.New()
+	repo.addMachine(connectedID, "rig-live", "g1", "tok-live")
+	repo.addMachine(staleID, "rig-stale", "g1", "tok-stale")
+
+	past := time.Now().UTC().Add(-2 * time.Minute)
+	_ = repo.MarkMachineOnline(context.Background(), connectedID, past, "2.0.0", "boot-1", nil)
+	_ = repo.MarkMachineOnline(context.Background(), staleID, past, "2.0.0", "boot-2", nil)
+
+	var mu sync.Mutex
+	var changes []StatusChange
+	hub := New(repo, Config{
+		StartupGracePeriod: 10 * time.Millisecond,
+		OnStatusChange: func(sc StatusChange) {
+			mu.Lock()
+			changes = append(changes, sc)
+			mu.Unlock()
+		},
+	})
+
+	// Simulate one active WSS connection and one stale DB-online machine.
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	hub.conns[connectedID] = &agentConn{
+		id:      1,
+		machine: MachineAuth{ID: connectedID, Name: "rig-live", GroupName: "g1"},
+		ctx:     ctx,
+		cancel:  cancel,
+	}
+	hub.liveTelemetry[connectedID] = LiveSnapshot{System: json.RawMessage(`{}`)}
+	hub.liveTelemetry[staleID] = LiveSnapshot{System: json.RawMessage(`{}`)}
+
+	// AllLiveTelemetry must filter out disconnected machines.
+	live := hub.AllLiveTelemetry()
+	if _, ok := live[connectedID]; !ok {
+		t.Fatal("expected connected machine in AllLiveTelemetry")
+	}
+	if _, ok := live[staleID]; ok {
+		t.Fatal("expected disconnected machine excluded from AllLiveTelemetry")
+	}
+
+	hub.reconcileStaleOnline(context.Background())
+
+	liveSt, _ := repo.GetMachineStatus(context.Background(), connectedID)
+	staleSt, _ := repo.GetMachineStatus(context.Background(), staleID)
+	if !liveSt.Online {
+		t.Fatal("expected connected machine to stay online")
+	}
+	if staleSt.Online {
+		t.Fatal("expected stale machine to be marked offline")
+	}
+	if staleSt.OfflineReason != string(domain.OfflineReasonHeartbeatTimeout) {
+		t.Fatalf("unexpected offline_reason: %q", staleSt.OfflineReason)
+	}
+	if staleSt.OfflineSince == nil || !staleSt.OfflineSince.Equal(past) {
+		t.Fatalf("expected offline_since=%v, got %v", past, staleSt.OfflineSince)
+	}
+
+	mu.Lock()
+	defer mu.Unlock()
+	if len(changes) != 1 || changes[0].MachineID != staleID || changes[0].Online {
+		t.Fatalf("expected single offline StatusChange for stale machine, got %+v", changes)
+	}
 }

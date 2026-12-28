@@ -166,6 +166,7 @@ export function App() {
   });
   const [checked, setChecked] = useState(Boolean(initialCache));
   const [username, setUsername] = useState<string | null>(initialCache?.username ?? null);
+  const [bootstrapFailed, setBootstrapFailed] = useState(false);
   const [tab, setTab] = useState<Tab>(initialRoute.tab);
   const [selectedFarmId, setSelectedFarmId] = useState(initialRoute.farmId);
   const [farmModalTab, setFarmModalTab] = useState<null | 'install' | 'manage'>(null);
@@ -207,7 +208,7 @@ export function App() {
     return () => window.removeEventListener('popstate', onPopState);
   }, []);
 
-  useOasisStream(username !== null);
+  const streamStatus = useOasisStream(username !== null);
 
   const { data: farmsData } = useQuery({
     queryKey: ['farms'],
@@ -220,15 +221,17 @@ export function App() {
     staleTime: 60_000,
   });
 
-  const { data: machinesData } = useQuery({
+  const { data: machinesData, isError: telemetryError } = useQuery({
     queryKey: ['telemetry'],
     queryFn: async () => {
       const res = await api.GET('/api/v1/telemetry');
       if (res.error) throw new Error('telemetry fetch failed');
+      setBootstrapFailed(false);
       return res.data;
     },
     enabled: username !== null,
     staleTime: 30_000,
+    refetchInterval: () => (document.hidden ? false : 30_000),
   });
 
   // Single-RTT bootstrap: session + CSRF + farms + telemetry in one call.
@@ -242,10 +245,14 @@ export function App() {
           clearBootCache();
           qc.clear();
           setCSRFToken('');
+          setBootstrapFailed(false);
           setUsername(null);
           return;
         }
-        if (!res.ok) return;
+        if (!res.ok) {
+          setBootstrapFailed(true);
+          return;
+        }
         const body = (await res.json()) as {
           user: { user_id: string; username: string; csrf_token?: string };
           farms: FarmDTO[];
@@ -254,6 +261,7 @@ export function App() {
           total_count: number;
         };
         if (!alive) return;
+        setBootstrapFailed(false);
         if (body.user?.csrf_token) setCSRFToken(body.user.csrf_token);
         const farmsPayload = { farms: body.farms ?? [] };
         const telPayload: TelemetrySnapshot = {
@@ -271,7 +279,9 @@ export function App() {
           savedAt: Date.now(),
         });
       })
-      .catch(() => undefined)
+      .catch(() => {
+        if (alive) setBootstrapFailed(true);
+      })
       .finally(() => {
         if (alive) setChecked(true);
       });
@@ -423,6 +433,7 @@ export function App() {
   };
 
   const inWorkerView = tab === 'fleet' && selectedMachineId !== null;
+  const controllerDisconnected = !streamStatus.connected || bootstrapFailed || telemetryError;
 
   return (
     <div className="hive-shell">
@@ -551,6 +562,64 @@ export function App() {
             </div>
           </nav>
         </>
+      )}
+
+      {controllerDisconnected && (
+        <div
+          role="alert"
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 12,
+            padding: '8px 16px',
+            background: 'rgba(240, 85, 95, 0.14)',
+            borderBottom: '1px solid rgba(240, 85, 95, 0.35)',
+            color: '#ffb4b9',
+            fontSize: 13,
+          }}
+        >
+          <span>与主控连接已断开，正在重连… 当前页面展示的可能是断线前的缓存状态</span>
+          <button
+            className="btn"
+            style={{ padding: '4px 10px', fontSize: 12, flexShrink: 0 }}
+            onClick={() => {
+              void qc.invalidateQueries({ queryKey: ['telemetry'] });
+              void qc.invalidateQueries({ queryKey: ['farms'] });
+            }}
+          >
+            立即重试
+          </button>
+        </div>
+      )}
+
+      {controllerDisconnected && (
+        <div
+          role="alert"
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 12,
+            padding: '8px 16px',
+            background: 'rgba(240, 85, 95, 0.14)',
+            borderBottom: '1px solid rgba(240, 85, 95, 0.35)',
+            color: '#ffb4b9',
+            fontSize: 13,
+          }}
+        >
+          <span>与主控连接已断开，正在重连… 当前页面展示的可能是断线前的缓存状态</span>
+          <button
+            className="btn"
+            style={{ padding: '4px 10px', fontSize: 12, flexShrink: 0 }}
+            onClick={() => {
+              void qc.invalidateQueries({ queryKey: ['telemetry'] });
+              void qc.invalidateQueries({ queryKey: ['farms'] });
+            }}
+          >
+            立即重试
+          </button>
+        </div>
       )}
 
       <main className="main-content">

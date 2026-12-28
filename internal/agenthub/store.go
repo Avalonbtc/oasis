@@ -81,6 +81,21 @@ type MetricInsertRow struct {
 	DataJSON   []byte
 }
 
+// OnlineMachineRecord represents a machine currently marked online=true in machine_status.
+type OnlineMachineRecord struct {
+	ID              uuid.UUID
+	Name            string
+	GroupName       string
+	LastHeartbeatAt *time.Time
+	LastOnlineAt    *time.Time
+}
+
+// OnlineReconcileRepository is an optional extension implemented by PGStore so Hub can
+// reconcile stale DB online=true records after controller restarts or missed disconnects.
+type OnlineReconcileRepository interface {
+	ListOnlineMachines(ctx context.Context) ([]OnlineMachineRecord, error)
+}
+
 // MetricBlockRepository is an optional extension implemented by PGStore for hourly
 // compressed metric blocks (eliminating per-minute PG row/index bloat).
 type MetricBlockRepository interface {
@@ -319,6 +334,27 @@ func (s *PGStore) InsertMetricsBatch(ctx context.Context, rows []MetricInsertRow
 			Datas:       datas,
 		})
 	})
+}
+
+func (s *PGStore) ListOnlineMachines(ctx context.Context) ([]OnlineMachineRecord, error) {
+	rows, err := s.q.ListMachinesWithStatus(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var out []OnlineMachineRecord
+	for _, r := range rows {
+		if !r.Online {
+			continue
+		}
+		out = append(out, OnlineMachineRecord{
+			ID:              r.ID,
+			Name:            r.Name,
+			GroupName:       r.GroupName,
+			LastHeartbeatAt: r.LastHeartbeatAt,
+			LastOnlineAt:    r.LastOnlineAt,
+		})
+	}
+	return out, nil
 }
 
 func (s *PGStore) GetMetricBlock(ctx context.Context, machineID uuid.UUID, kind string, bucketHour time.Time) ([]byte, error) {

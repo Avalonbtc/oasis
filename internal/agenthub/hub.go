@@ -54,6 +54,8 @@ type LiveSnapshot struct {
 // Config configures grace period, heartbeat timeout, batch flushes, and event hooks.
 type Config struct {
 	GracePeriod            time.Duration
+	StartupGracePeriod     time.Duration
+	ReconcileInterval      time.Duration
 	HeartbeatTimeout       time.Duration
 	HeartbeatSweepInterval time.Duration
 	HandshakeTimeout       time.Duration
@@ -226,13 +228,15 @@ type metricBlockKey struct {
 // Hub maintains active WSS connections from Oasis agents, caches live telemetry in memory,
 // batches DB flushes, and owns the machine_status online/offline state machine.
 type Hub struct {
-	repo      Repository
-	batchRepo BatchRepository
-	blockRepo MetricBlockRepository
-	cfg       Config
-	logger    *slog.Logger
-	nextID    atomic.Uint64
-	batchMode bool
+	repo          Repository
+	batchRepo     BatchRepository
+	blockRepo     MetricBlockRepository
+	reconcileRepo OnlineReconcileRepository
+	cfg           Config
+	logger        *slog.Logger
+	nextID        atomic.Uint64
+	batchMode     bool
+	startedAt     time.Time
 
 	connsMu    sync.RWMutex
 	conns      map[uuid.UUID]*agentConn
@@ -261,6 +265,12 @@ func New(repo Repository, cfg Config) *Hub {
 	if cfg.HeartbeatTimeout <= 0 {
 		cfg.HeartbeatTimeout = 15 * time.Second
 	}
+	if cfg.StartupGracePeriod <= 0 {
+		cfg.StartupGracePeriod = cfg.HeartbeatTimeout
+	}
+	if cfg.ReconcileInterval <= 0 {
+		cfg.ReconcileInterval = 30 * time.Second
+	}
 	if cfg.HeartbeatSweepInterval <= 0 {
 		cfg.HeartbeatSweepInterval = time.Second
 	}
@@ -285,6 +295,7 @@ func New(repo Repository, cfg Config) *Hub {
 	}
 	batchRepo, hasBatch := repo.(BatchRepository)
 	blockRepo, _ := repo.(MetricBlockRepository)
+	reconcileRepo, _ := repo.(OnlineReconcileRepository)
 	batchMode := hasBatch || cfg.TelemetryFlushInterval > 0
 	if cfg.TelemetryFlushInterval <= 0 {
 		cfg.TelemetryFlushInterval = 60 * time.Second
@@ -299,7 +310,9 @@ func New(repo Repository, cfg Config) *Hub {
 		repo:            repo,
 		batchRepo:       batchRepo,
 		blockRepo:       blockRepo,
+		reconcileRepo:   reconcileRepo,
 		batchMode:       batchMode,
+		startedAt:       cfg.Now(),
 		cfg:             cfg,
 		logger:          logger,
 		conns:           make(map[uuid.UUID]*agentConn),
@@ -322,12 +335,37 @@ func (h *Hub) HasOffline() bool {
 	return n > 0
 }
 
-// AllLiveTelemetry returns a shallow copy of live telemetry snapshots for connected machines.
+// IsStartupGraceActive reports whether the controller is still within its post-restart
+// reconnect grace window (avoiding false offline flips while live agents re-establish WSS).
+func (h *Hub) IsStartupGraceActive() bool {
+	return h.cfg.Now().Sub(h.startedAt) < h.cfg.StartupGracePeriod
+}
+
+// IsConnectedOrInGrace reports whether machineID has an active WSS socket or a pending
+// short disconnect grace timer.
+func (h *Hub) IsConnectedOrInGrace(machineID uuid.UUID) bool {
+	h.connsMu.RLock()
+	_, connected := h.conns[machineID]
+	_, inGrace := h.graceTimer[machineID]
+	h.connsMu.RUnlock()
+	return connected || inGrace
+}
+
+// AllLiveTelemetry returns a shallow copy of live telemetry snapshots strictly for currently connected machines.
 func (h *Hub) AllLiveTelemetry() map[uuid.UUID]LiveSnapshot {
+	h.connsMu.RLock()
+	connected := make(map[uuid.UUID]struct{}, len(h.conns))
+	for id := range h.conns {
+		connected[id] = struct{}{}
+	}
+	h.connsMu.RUnlock()
+
 	h.liveMu.RLock()
-	out := make(map[uuid.UUID]LiveSnapshot, len(h.liveTelemetry))
+	out := make(map[uuid.UUID]LiveSnapshot, len(connected))
 	for k, v := range h.liveTelemetry {
-		out[k] = v
+		if _, ok := connected[k]; ok {
+			out[k] = v
+		}
 	}
 	h.liveMu.RUnlock()
 	return out
@@ -442,6 +480,10 @@ func (h *Hub) Run(ctx context.Context) {
 	defer metricFlushTicker.Stop()
 	blockFlushTicker := time.NewTicker(h.cfg.BlockFlushInterval)
 	defer blockFlushTicker.Stop()
+	reconcileTicker := time.NewTicker(h.cfg.ReconcileInterval)
+	defer reconcileTicker.Stop()
+	startupTimer := time.NewTimer(h.cfg.StartupGracePeriod)
+	defer startupTimer.Stop()
 
 	for {
 		select {
@@ -450,6 +492,12 @@ func (h *Hub) Run(ctx context.Context) {
 			return
 		case <-sweepTicker.C:
 			h.sweepHeartbeats(ctx)
+		case <-startupTimer.C:
+			h.reconcileStaleOnline(ctx)
+		case <-reconcileTicker.C:
+			if !h.IsStartupGraceActive() {
+				h.reconcileStaleOnline(ctx)
+			}
 		case <-telFlushTicker.C:
 			h.flushTelemetry(ctx)
 		case <-metricFlushTicker.C:
@@ -457,6 +505,36 @@ func (h *Hub) Run(ctx context.Context) {
 		case <-blockFlushTicker.C:
 			h.flushBlocks(ctx)
 		}
+	}
+}
+
+func (h *Hub) reconcileStaleOnline(parentCtx context.Context) {
+	if h.reconcileRepo == nil {
+		return
+	}
+	rctx, cancel := context.WithTimeout(parentCtx, 10*time.Second)
+	defer cancel()
+	rows, err := h.reconcileRepo.ListOnlineMachines(rctx)
+	if err != nil {
+		h.logger.Warn("reconcile stale online machines failed", "err", err)
+		return
+	}
+	now := h.cfg.Now()
+	for _, row := range rows {
+		if h.IsConnectedOrInGrace(row.ID) {
+			continue
+		}
+		offlineSince := now
+		if row.LastHeartbeatAt != nil && !row.LastHeartbeatAt.IsZero() {
+			offlineSince = *row.LastHeartbeatAt
+		} else if row.LastOnlineAt != nil && !row.LastOnlineAt.IsZero() {
+			offlineSince = *row.LastOnlineAt
+		}
+		h.persistOffline(rctx, MachineAuth{
+			ID:        row.ID,
+			Name:      row.Name,
+			GroupName: row.GroupName,
+		}, offlineSince, domain.OfflineReasonHeartbeatTimeout, now)
 	}
 }
 

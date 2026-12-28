@@ -314,12 +314,33 @@ func (s *server) overlayLiveTelemetry(items []fleet.MachineView) {
 	if s.hub == nil {
 		return
 	}
+	now := s.now().UTC()
+	checkLive := !s.hub.IsStartupGraceActive()
 	for i := range items {
-		if !items[i].Status.Online {
-			continue
-		}
 		mid, err := uuid.Parse(items[i].ID)
 		if err != nil {
+			continue
+		}
+		if checkLive && items[i].Status.Online && !s.hub.IsConnectedOrInGrace(mid) {
+			items[i].Status.Online = false
+			if items[i].Status.OfflineSince == nil {
+				if items[i].Status.LastHeartbeatAt != nil && !items[i].Status.LastHeartbeatAt.IsZero() {
+					t := *items[i].Status.LastHeartbeatAt
+					items[i].Status.OfflineSince = &t
+				} else if items[i].Status.LastOnlineAt != nil && !items[i].Status.LastOnlineAt.IsZero() {
+					t := *items[i].Status.LastOnlineAt
+					items[i].Status.OfflineSince = &t
+				} else {
+					t := now
+					items[i].Status.OfflineSince = &t
+				}
+			}
+			if items[i].Status.OfflineReason == "" {
+				items[i].Status.OfflineReason = string(domain.OfflineReasonHeartbeatTimeout)
+			}
+			continue
+		}
+		if !items[i].Status.Online {
 			continue
 		}
 		snap, ok := s.hub.LiveTelemetry(mid)

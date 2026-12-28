@@ -14,7 +14,9 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/oasis-ops/oasis/internal/agenthub"
 	"github.com/oasis-ops/oasis/internal/auth"
+	"github.com/oasis-ops/oasis/internal/domain"
 	"github.com/oasis-ops/oasis/internal/fleet"
 	"github.com/oasis-ops/oasis/internal/stream"
 )
@@ -326,5 +328,46 @@ func TestMachineSummaryOmitsSensorsWhileBMCKeepsThem(t *testing.T) {
 	}
 	if !strings.Contains(bmcRec.Body.String(), `"CPU1"`) || !strings.Contains(bmcRec.Body.String(), `"FAN1"`) {
 		t.Fatalf("expected full sensor items from /bmc/sensors, got %s", bmcRec.Body.String())
+	}
+}
+
+func TestOverlayLiveTelemetryMarksUnconnectedOfflineAfterStartupGrace(t *testing.T) {
+	now := time.Date(2026, 12, 28, 8, 0, 0, 0, time.UTC)
+	curNow := now
+	hub := agenthub.New(nil, agenthub.Config{
+		StartupGracePeriod: 15 * time.Second,
+		Now:                func() time.Time { return curNow },
+	})
+	s := &server{
+		hub: hub,
+		now: func() time.Time { return curNow },
+	}
+	hb := now.Add(-1 * time.Minute)
+	id := uuid.New()
+	items := []fleet.MachineView{{
+		ID: id.String(),
+		Status: fleet.MachineStatusView{
+			Online:          true,
+			LastHeartbeatAt: &hb,
+		},
+	}}
+
+	// Within startup grace: leave DB status untouched so reconnecting agents aren't flashed offline.
+	s.overlayLiveTelemetry(items)
+	if !items[0].Status.Online {
+		t.Fatal("expected machine to stay online during startup grace window")
+	}
+
+	// After startup grace: unconnected DB-online machine MUST be reported offline.
+	curNow = now.Add(20 * time.Second)
+	s.overlayLiveTelemetry(items)
+	if items[0].Status.Online {
+		t.Fatal("expected unconnected machine to be flipped offline after startup grace")
+	}
+	if items[0].Status.OfflineReason != string(domain.OfflineReasonHeartbeatTimeout) {
+		t.Fatalf("unexpected offline_reason: %q", items[0].Status.OfflineReason)
+	}
+	if items[0].Status.OfflineSince == nil || !items[0].Status.OfflineSince.Equal(hb) {
+		t.Fatalf("expected offline_since=%v, got %v", hb, items[0].Status.OfflineSince)
 	}
 }
