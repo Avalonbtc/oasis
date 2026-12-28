@@ -20,9 +20,8 @@ import (
 	"unicode/utf8"
 )
 
-// DefaultPushRelayURL is the optional official stateless Oasis Push Relay endpoint.
-// Leave empty until configured with a dedicated public Cloudflare Worker URL.
-const DefaultPushRelayURL = ""
+// DefaultPushRelayURL is the official stateless Oasis Push Relay Cloudflare Worker endpoint.
+const DefaultPushRelayURL = "https://oasis-push-relay.oasis-relay.workers.dev/api/v1/push-relay/send"
 
 const (
 	relayMaxBodyBytes = 8 << 10 // 8 KiB
