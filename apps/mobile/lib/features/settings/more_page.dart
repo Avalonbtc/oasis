@@ -149,12 +149,18 @@ class MorePage extends ConsumerWidget {
               Icons.brightness_6_outlined,
               '外观主题',
               () {
-                final next = themeMode == ThemeMode.dark
-                    ? ThemeMode.light
-                    : ThemeMode.dark;
+                final next = switch (themeMode) {
+                  ThemeMode.system => ThemeMode.light,
+                  ThemeMode.light => ThemeMode.dark,
+                  ThemeMode.dark => ThemeMode.system,
+                };
                 ref.read(themeModeProvider.notifier).setMode(next);
               },
-              note: themeMode == ThemeMode.dark ? '深色' : '浅色',
+              note: switch (themeMode) {
+                ThemeMode.system => '跟随系统',
+                ThemeMode.light => '浅色',
+                ThemeMode.dark => '深色',
+              },
             ),
             const Divider(height: 1),
             item(Icons.swap_horiz_rounded, '切换服务器', onSwitchServer),

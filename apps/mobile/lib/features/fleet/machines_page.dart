@@ -212,24 +212,50 @@ class _MachinesPageState extends ConsumerState<MachinesPage> {
                   ),
                 ),
                 SizedBox(
-                  height: 40,
+                  height: 36,
                   child: ListView(
                     scrollDirection: Axis.horizontal,
                     padding: const EdgeInsets.symmetric(horizontal: 16),
                     children: [
                       for (final f in _MachineFilter.values)
-                        Padding(
-                          padding: const EdgeInsets.only(right: 8),
-                          child: ChoiceChip(
-                            label: Text('${_filterLabels[f]} ${countFor(f)}'),
-                            selected: _filter == f,
-                            onSelected: (_) => setState(() => _filter = f),
+                        GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: () => setState(() => _filter = f),
+                          child: Padding(
+                            padding: const EdgeInsets.only(right: 20),
+                            child: Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Text(
+                                  '${_filterLabels[f]} ${countFor(f)}',
+                                  style: OasisTheme.tabularStyle.copyWith(
+                                    fontSize: 13.5,
+                                    fontWeight: _filter == f
+                                        ? FontWeight.w600
+                                        : FontWeight.w400,
+                                    color: _filter == f ? c.text : c.muted,
+                                  ),
+                                ),
+                                const SizedBox(height: 5),
+                                Container(
+                                  width: 22,
+                                  height: 2,
+                                  decoration: BoxDecoration(
+                                    color: _filter == f
+                                        ? c.text
+                                        : Colors.transparent,
+                                    borderRadius: BorderRadius.circular(1),
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
                         ),
                     ],
                   ),
                 ),
-                const SizedBox(height: 4),
+                Divider(height: 1, color: c.divider),
+                const SizedBox(height: 8),
                 Expanded(
                   child: rows.isEmpty
                       ? EmptyHint(
@@ -399,16 +425,16 @@ class _MachineTile extends StatelessWidget {
                       children: [
                         Text(
                           rateText,
-                          style: OasisTheme.monoStyle.copyWith(
+                          style: OasisTheme.tabularStyle.copyWith(
                             fontSize: 14,
                             fontWeight: FontWeight.w600,
-                            color: r.online ? c.rate : c.faint,
+                            color: r.online ? c.text : c.faint,
                           ),
                         ),
                         const SizedBox(height: 3),
                         Text(
                           r.online ? '$tempText · $powerText' : '—',
-                          style: OasisTheme.monoStyle.copyWith(
+                          style: OasisTheme.tabularStyle.copyWith(
                             fontSize: 12,
                             color: r.tempLevel == TempLevel.crit
                                 ? c.badText

@@ -225,48 +225,94 @@ class _OverviewTab extends ConsumerWidget {
           ),
           if (r.gpus.isNotEmpty) ...[
             SectionLabel(
-              '显卡（${r.gpus.length}）',
-              trailing: TextButton.icon(
+              'GPUs (${r.gpus.length})',
+              trailing: TextButton(
                 onPressed: onJumpToOc,
-                icon: const Icon(Icons.speed_rounded, size: 16),
-                label: const Text('全部超频'),
+                child: Text(
+                  '超频',
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w500,
+                    color: c.accent,
+                  ),
+                ),
               ),
             ),
-            if (twoColGpus)
-              for (int i = 0; i < r.gpus.length; i += 2) ...[
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(
-                      child: _GpuFlatCard(
-                        index: i,
-                        gpu: r.gpus[i],
-                        onTapOc: onJumpToOc,
+            OasisPanel(
+              padding: EdgeInsets.zero,
+              radius: 18,
+              child: Column(
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(14, 10, 14, 8),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          flex: 24,
+                          child: Text('GPU',
+                              style: TextStyle(fontSize: 11, color: c.faint, fontWeight: FontWeight.w500)),
+                        ),
+                        Expanded(
+                          flex: 19,
+                          child: Text('HASH',
+                              textAlign: TextAlign.right,
+                              style: TextStyle(fontSize: 11, color: c.faint, fontWeight: FontWeight.w500)),
+                        ),
+                        Expanded(
+                          flex: 13,
+                          child: Text('TEMP',
+                              textAlign: TextAlign.right,
+                              style: TextStyle(fontSize: 11, color: c.faint, fontWeight: FontWeight.w500)),
+                        ),
+                        Expanded(
+                          flex: 12,
+                          child: Text('FAN',
+                              textAlign: TextAlign.right,
+                              style: TextStyle(fontSize: 11, color: c.faint, fontWeight: FontWeight.w500)),
+                        ),
+                        Expanded(
+                          flex: 15,
+                          child: Text('PWR',
+                              textAlign: TextAlign.right,
+                              style: TextStyle(fontSize: 11, color: c.faint, fontWeight: FontWeight.w500)),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Divider(height: 1, color: c.divider),
+                  for (int i = 0; i < r.gpus.length; i++)
+                    _GpuTableRow(
+                      index: i,
+                      gpu: r.gpus[i],
+                      showDivider: i < r.gpus.length - 1 || r.gpus.length == 1,
+                      showModel: r.gpus.length <= 2,
+                      onTap: onJumpToOc,
+                    ),
+                  if (r.gpus.length == 1)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(14, 9, 14, 11),
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          [
+                            if (r.gpus.first.vramMB != null)
+                              '${r.gpus.first.vramMB} MB',
+                            if (r.gpus.first.vendorBadge.isNotEmpty)
+                              r.gpus.first.vendorBadge,
+                            if (r.gpus.first.subLabel.isNotEmpty)
+                              r.gpus.first.subLabel,
+                          ].join(' · '),
+                          style: OasisTheme.tabularStyle.copyWith(
+                            fontSize: 11,
+                            color: c.muted,
+                          ),
+                        ),
                       ),
                     ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: i + 1 < r.gpus.length
-                          ? _GpuFlatCard(
-                              index: i + 1,
-                              gpu: r.gpus[i + 1],
-                              onTapOc: onJumpToOc,
-                            )
-                          : const SizedBox.shrink(),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-              ]
-            else
-              for (int i = 0; i < r.gpus.length; i++) ...[
-                _GpuFlatCard(
-                  index: i,
-                  gpu: r.gpus[i],
-                  onTapOc: onJumpToOc,
-                ),
-                const SizedBox(height: 8),
-              ],
+                ],
+              ),
+            ),
+            if (twoColGpus) const SizedBox(height: 4),
           ],
           const SectionLabel('硬件与系统'),
           OasisPanel(
@@ -386,16 +432,20 @@ class _MiniStat extends StatelessWidget {
   }
 }
 
-class _GpuFlatCard extends StatelessWidget {
-  const _GpuFlatCard({
+class _GpuTableRow extends StatelessWidget {
+  const _GpuTableRow({
     required this.index,
     required this.gpu,
-    required this.onTapOc,
+    required this.showDivider,
+    required this.showModel,
+    required this.onTap,
   });
 
   final int index;
   final DerivedGpu gpu;
-  final VoidCallback onTapOc;
+  final bool showDivider;
+  final bool showModel;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -403,135 +453,103 @@ class _GpuFlatCard extends StatelessWidget {
     final tempColor = gpu.level == TempLevel.crit
         ? c.badText
         : (gpu.level == TempLevel.warn ? c.amberText : c.text);
-    final vramVendor = [
-      if (gpu.vramMB != null) '${gpu.vramMB} MB',
-      if (gpu.vendorBadge.isNotEmpty) gpu.vendorBadge,
-    ].join(' · ');
+    final hashText = (gpu.hashrateHS != null && gpu.hashrateHS! > 0)
+        ? formatHashrate(gpu.hashrateHS)
+        : '—';
 
-    return OasisPanel(
-      padding: const EdgeInsets.all(12),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
+    return InkWell(
+      onTap: onTap,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          border: showDivider
+              ? Border(bottom: BorderSide(color: c.divider, width: 0.6))
+              : null,
+        ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+          child: Row(
             children: [
-              SizedBox(
-                width: 48,
+              Expanded(
+                flex: 24,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
                       'GPU $index',
-                      style: OasisTheme.monoStyle.copyWith(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
-                        color: c.text2,
+                      style: OasisTheme.tabularStyle.copyWith(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: c.text,
                       ),
                     ),
-                    if (gpu.busId.isNotEmpty)
+                    if (showModel) ...[
                       Text(
-                        gpu.busId,
-                        style: OasisTheme.monoStyle
-                            .copyWith(fontSize: 10.5, color: c.muted),
+                        gpu.model,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 11, color: c.muted),
                       ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 1,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
+                      if (gpu.busId.isNotEmpty)
                         Text(
-                          gpu.model,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 13.5,
-                            fontWeight: FontWeight.w600,
-                            color: c.rate,
-                          ),
+                          gpu.busId,
+                          style: OasisTheme.tabularStyle
+                              .copyWith(fontSize: 10.5, color: c.faint),
                         ),
-                        if (vramVendor.isNotEmpty)
-                          Text(
-                            vramVendor,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(fontSize: 11, color: c.muted),
-                          ),
-                      ],
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      gpu.subLabel,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: OasisTheme.monoStyle
-                          .copyWith(fontSize: 11, color: c.muted),
-                    ),
+                    ],
                   ],
                 ),
               ),
-              IconButton(
-                tooltip: '单卡超频',
-                visualDensity: VisualDensity.compact,
-                icon: Icon(Icons.speed_rounded, size: 19, color: c.muted),
-                onPressed: onTapOc,
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Divider(height: 1, color: c.divider),
-          const SizedBox(height: 8),
-          Row(
-            children: [
               Expanded(
-                child: _MetricCell(
-                  'TEMP',
-                  gpu.tempC != null ? '${gpu.tempC!.round()}°C' : '—',
-                  color: tempColor,
-                ),
-              ),
-              Expanded(
-                child: _MetricCell(
-                  'FAN',
-                  gpu.fanPct != null ? '${gpu.fanPct!.round()}%' : '—',
-                ),
-              ),
-              Expanded(
-                child: _MetricCell(
-                  'POWER',
-                  gpu.powerW != null ? '${gpu.powerW!.round()} W' : '—',
-                ),
-              ),
-              Expanded(
-                child: _MetricCell(
-                  'CORE',
-                  gpu.coreMHz != null ? '${gpu.coreMHz}' : '—',
-                ),
-              ),
-              Expanded(
-                child: _MetricCell(
-                  'MEM',
-                  gpu.memMHz != null ? '${gpu.memMHz}' : '—',
-                ),
-              ),
-              if (gpu.hashrateHS != null && gpu.hashrateHS! > 0)
-                Expanded(
-                  child: _MetricCell(
-                    'HASH',
-                    formatHashrate(gpu.hashrateHS),
-                    color: c.rate,
+                flex: 19,
+                child: Text(
+                  hashText,
+                  textAlign: TextAlign.right,
+                  style: OasisTheme.tabularStyle.copyWith(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                    color: (gpu.hashrateHS != null && gpu.hashrateHS! > 0)
+                        ? c.rate
+                        : c.muted,
                   ),
                 ),
+              ),
+              Expanded(
+                flex: 13,
+                child: Text(
+                  gpu.tempC != null ? '${gpu.tempC!.round()}°' : '—',
+                  textAlign: TextAlign.right,
+                  style: OasisTheme.tabularStyle.copyWith(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w500,
+                    color: tempColor,
+                  ),
+                ),
+              ),
+              Expanded(
+                flex: 12,
+                child: Text(
+                  gpu.fanPct != null ? '${gpu.fanPct!.round()}%' : '—',
+                  textAlign: TextAlign.right,
+                  style: OasisTheme.tabularStyle.copyWith(
+                    fontSize: 12.5,
+                    color: c.text2,
+                  ),
+                ),
+              ),
+              Expanded(
+                flex: 15,
+                child: Text(
+                  gpu.powerW != null ? '${gpu.powerW!.round()}W' : '—',
+                  textAlign: TextAlign.right,
+                  style: OasisTheme.tabularStyle.copyWith(
+                    fontSize: 12.5,
+                    color: c.text2,
+                  ),
+                ),
+              ),
             ],
           ),
-        ],
+        ),
       ),
     );
   }

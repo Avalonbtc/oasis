@@ -224,7 +224,17 @@ class FarmSummary {
   final int issueRigs;
   final int totalThreads;
   final int totalGpus;
+  final int gpuRigs;
   final int hotGpus;
+  final double? minCpuTempC;
+  final double? maxCpuTempC;
+  final double? avgCpuTempC;
+  final double? minGpuTempC;
+  final double? maxGpuTempC;
+  final double? avgGpuTempC;
+  final double? minTempC;
+  final double? maxTempC;
+  final double? avgTempC;
   final double totalPowerW;
   final bool hasPower;
   final double? dailyCostCny;
@@ -239,7 +249,17 @@ class FarmSummary {
     required this.issueRigs,
     required this.totalThreads,
     required this.totalGpus,
+    this.gpuRigs = 0,
     required this.hotGpus,
+    this.minCpuTempC,
+    this.maxCpuTempC,
+    this.avgCpuTempC,
+    this.minGpuTempC,
+    this.maxGpuTempC,
+    this.avgGpuTempC,
+    this.minTempC,
+    this.maxTempC,
+    this.avgTempC,
     required this.totalPowerW,
     required this.hasPower,
     this.dailyCostCny,
@@ -564,11 +584,19 @@ FarmSummary computeFarmSummary(
   var issueRigs = 0;
   var totalThreads = 0;
   var totalGpus = 0;
+  var gpuRigs = 0;
   var hotGpus = 0;
   var totalPowerW = 0.0;
   var hasPower = false;
   var bmcOnlineCount = 0;
   var runningInstances = 0;
+
+  double? minCpuT, maxCpuT, sumCpuT = 0;
+  var cntCpuT = 0;
+  double? minGpuT, maxGpuT, sumGpuT = 0;
+  var cntGpuT = 0;
+  double? minAllT, maxAllT, sumAllT = 0;
+  var cntAllT = 0;
 
   final rateMap = <String, ({String coin, String algorithm, double hs, Set<String> rigs})>{};
 
@@ -583,9 +611,34 @@ FarmSummary computeFarmSummary(
       hasPower = true;
     }
     if (r.online) {
-      totalGpus += r.gpus.length;
-      for (final g in r.gpus) {
-        if (g.tempC != null && g.tempC! >= r.gpuTempLimit) hotGpus++;
+      if (r.cpuTempC != null) {
+        final t = r.cpuTempC!;
+        minCpuT = minCpuT == null || t < minCpuT ? t : minCpuT;
+        maxCpuT = maxCpuT == null || t > maxCpuT ? t : maxCpuT;
+        sumCpuT = (sumCpuT ?? 0) + t;
+        cntCpuT++;
+        minAllT = minAllT == null || t < minAllT ? t : minAllT;
+        maxAllT = maxAllT == null || t > maxAllT ? t : maxAllT;
+        sumAllT = (sumAllT ?? 0) + t;
+        cntAllT++;
+      }
+      if (r.gpus.isNotEmpty) {
+        gpuRigs++;
+        totalGpus += r.gpus.length;
+        for (final g in r.gpus) {
+          if (g.tempC != null) {
+            final t = g.tempC!;
+            if (t >= r.gpuTempLimit) hotGpus++;
+            minGpuT = minGpuT == null || t < minGpuT ? t : minGpuT;
+            maxGpuT = maxGpuT == null || t > maxGpuT ? t : maxGpuT;
+            sumGpuT = (sumGpuT ?? 0) + t;
+            cntGpuT++;
+            minAllT = minAllT == null || t < minAllT ? t : minAllT;
+            maxAllT = maxAllT == null || t > maxAllT ? t : maxAllT;
+            sumAllT = (sumAllT ?? 0) + t;
+            cntAllT++;
+          }
+        }
       }
     }
     for (final cr in r.coinRates) {
@@ -615,7 +668,17 @@ FarmSummary computeFarmSummary(
     issueRigs: issueRigs,
     totalThreads: totalThreads,
     totalGpus: totalGpus,
+    gpuRigs: gpuRigs,
     hotGpus: hotGpus,
+    minCpuTempC: minCpuT,
+    maxCpuTempC: maxCpuT,
+    avgCpuTempC: cntCpuT > 0 ? sumCpuT! / cntCpuT : null,
+    minGpuTempC: minGpuT,
+    maxGpuTempC: maxGpuT,
+    avgGpuTempC: cntGpuT > 0 ? sumGpuT! / cntGpuT : null,
+    minTempC: minAllT,
+    maxTempC: maxAllT,
+    avgTempC: cntAllT > 0 ? sumAllT! / cntAllT : null,
     totalPowerW: totalPowerW,
     hasPower: hasPower,
     dailyCostCny: hasPower ? (totalPowerW / 1000.0) * 24.0 * ratePerKwh : null,

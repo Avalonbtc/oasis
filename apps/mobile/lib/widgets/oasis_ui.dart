@@ -10,17 +10,16 @@ import 'oasis_glass_motion.dart';
 Future<T?> pushOasisPage<T>(BuildContext context, Widget page) =>
     Navigator.of(context).push<T>(OasisPageRoute<T>(builder: (_) => page));
 
-/// Zero-BackdropFilter optical Liquid Glass card (locked 120fps inside scrolling lists).
-/// Stateless by default (zero State/ValueNotifier allocation on static KPI/GPU/hardware cards).
+/// Crisp Swiss editorial surface card with hairline border and zero nested blur.
 class OasisPanel extends StatelessWidget {
   const OasisPanel({
     super.key,
     required this.child,
-    this.padding = const EdgeInsets.all(14),
+    this.padding = const EdgeInsets.all(16),
     this.color,
     this.borderColor,
     this.onTap,
-    this.radius = 16,
+    this.radius = 18,
   });
 
   final Widget child;
@@ -33,65 +32,29 @@ class OasisPanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.c;
-    final hasCustomColor = color != null;
     final surface = DecoratedBox(
       decoration: BoxDecoration(
-        color: hasCustomColor ? color : null,
-        gradient: hasCustomColor
-            ? null
-            : LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: c.glassFill,
-              ),
+        color: color ?? c.surface,
         borderRadius: BorderRadius.circular(radius),
         border: Border.all(
-          color: borderColor ?? c.glassBorder,
-          width: 0.85,
+          color: borderColor ?? c.border,
+          width: c.isDark ? 0.75 : 0.65,
         ),
         boxShadow: c.isDark
             ? null
             : const [
                 BoxShadow(
-                  color: Color(0x0A000000),
-                  blurRadius: 10,
-                  offset: Offset(0, 2),
+                  color: Color(0x06000000),
+                  blurRadius: 12,
+                  offset: Offset(0, 3),
                 ),
               ],
       ),
-      child: Stack(
-        fit: StackFit.passthrough,
-        children: [
-          if (c.isDark && !hasCustomColor)
-            Positioned(
-              top: 0,
-              left: 16,
-              right: 16,
-              height: 1.0,
-              child: IgnorePointer(
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      colors: [
-                        Colors.white.withAlpha(0),
-                        c.glassTopSheen,
-                        Colors.white.withAlpha(0),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          if (onTap == null)
-            Padding(padding: padding, child: child)
-          else
-            Material(
-              type: MaterialType.transparency,
-              borderRadius: BorderRadius.circular(radius),
-              clipBehavior: Clip.antiAlias,
-              child: Padding(padding: padding, child: child),
-            ),
-        ],
+      child: Material(
+        type: MaterialType.transparency,
+        borderRadius: BorderRadius.circular(radius),
+        clipBehavior: Clip.antiAlias,
+        child: Padding(padding: padding, child: child),
       ),
     );
 
@@ -384,100 +347,193 @@ class OasisBrandMark extends StatelessWidget {
   }
 }
 
-/// Flat canvas area line chart with 4 gridlines.
+/// Smooth Swiss editorial line/area chart with optional drag/tap scrub crosshair.
 class OasisLineChart extends StatelessWidget {
   const OasisLineChart({
     super.key,
     required this.ys,
     required this.color,
-    this.height = 104,
+    this.height = 120,
     this.fill = true,
+    this.showAverageLine = true,
+    this.activeIndex,
+    this.onScrubIndexChanged,
   });
 
   final List<double> ys;
   final Color color;
   final double height;
   final bool fill;
+  final bool showAverageLine;
+  final int? activeIndex;
+  final ValueChanged<int?>? onScrubIndexChanged;
+
+  void _emitScrub(double dx, double width) {
+    if (onScrubIndexChanged == null || ys.length < 2 || width <= 0) return;
+    final ratio = (dx / width).clamp(0.0, 1.0);
+    final idx = (ratio * (ys.length - 1)).round().clamp(0, ys.length - 1);
+    onScrubIndexChanged!(idx);
+  }
 
   @override
-  Widget build(BuildContext context) => RepaintBoundary(
-        child: SizedBox(
-          height: height,
-          width: double.infinity,
-          child: CustomPaint(
-            painter: _OasisLinePainter(
-              ys: ys,
-              color: color,
-              gridColor: context.c.divider,
-              fill: fill,
-            ),
+  Widget build(BuildContext context) {
+    final c = context.c;
+    final paint = RepaintBoundary(
+      child: SizedBox(
+        height: height,
+        width: double.infinity,
+        child: CustomPaint(
+          painter: _OasisLinePainter(
+            ys: ys,
+            color: color,
+            surfaceColor: c.surface,
+            gridColor: c.border,
+            fill: fill,
+            showAverageLine: showAverageLine,
+            activeIndex: activeIndex,
           ),
         ),
-      );
+      ),
+    );
+    if (onScrubIndexChanged == null) return paint;
+    return LayoutBuilder(
+      builder: (_, constraints) => GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTapDown: (d) => _emitScrub(d.localPosition.dx, constraints.maxWidth),
+        onTapUp: (_) => onScrubIndexChanged!(null),
+        onHorizontalDragStart: (d) =>
+            _emitScrub(d.localPosition.dx, constraints.maxWidth),
+        onHorizontalDragUpdate: (d) =>
+            _emitScrub(d.localPosition.dx, constraints.maxWidth),
+        onHorizontalDragEnd: (_) => onScrubIndexChanged!(null),
+        onHorizontalDragCancel: () => onScrubIndexChanged!(null),
+        child: paint,
+      ),
+    );
+  }
 }
 
 class _OasisLinePainter extends CustomPainter {
   _OasisLinePainter({
     required this.ys,
     required this.color,
+    required this.surfaceColor,
     required this.gridColor,
     required this.fill,
+    required this.showAverageLine,
+    this.activeIndex,
   });
 
   final List<double> ys;
   final Color color;
+  final Color surfaceColor;
   final Color gridColor;
   final bool fill;
+  final bool showAverageLine;
+  final int? activeIndex;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final grid = Paint()
-      ..color = gridColor
-      ..strokeWidth = 1;
-    for (var k = 1; k < 4; k++) {
-      final y = size.height * k / 4;
-      canvas.drawLine(Offset(0, y), Offset(size.width, y), grid);
-    }
     if (ys.length < 2) return;
-    var lo = ys.first, hi = ys.first;
+    var lo = ys.first, hi = ys.first, sum = 0.0;
     for (final v in ys) {
       if (v < lo) lo = v;
       if (v > hi) hi = v;
+      sum += v;
     }
-    final span = (hi - lo).abs() < 1e-9 ? 1.0 : hi - lo;
-    const top = 6.0;
-    final h = size.height - 12;
+    final avg = sum / ys.length;
+    final rawSpan = (hi - lo).abs();
+    final span = rawSpan < 1e-6 ? (hi.abs() < 1e-6 ? 1.0 : hi * 0.1) : rawSpan;
+    final minVal = lo - span * 0.18;
+    final maxVal = hi + span * 0.16;
+    final range = (maxVal - minVal).abs() < 1e-9 ? 1.0 : maxVal - minVal;
+    const padT = 8.0;
+    const padB = 8.0;
+    final drawH = size.height - padT - padB;
     final dx = size.width / (ys.length - 1);
-    final line = Path();
-    for (var i = 0; i < ys.length; i++) {
-      final x = i * dx;
-      final y = top + h * (1 - (ys[i] - lo) / span);
-      if (i == 0) {
-        line.moveTo(x, y);
-      } else {
-        line.lineTo(x, y);
+
+    final pts = <Offset>[
+      for (var i = 0; i < ys.length; i++)
+        Offset(
+          i * dx,
+          padT + drawH * (1 - (ys[i] - minVal) / range),
+        ),
+    ];
+
+    if (showAverageLine) {
+      final avgY = padT + drawH * (1 - (avg - minVal) / range);
+      final dashPaint = Paint()
+        ..color = gridColor
+        ..strokeWidth = 0.8;
+      for (double x = 0; x < size.width; x += 6) {
+        final end = (x + 3).clamp(0.0, size.width);
+        canvas.drawLine(Offset(x, avgY), Offset(end, avgY), dashPaint);
       }
     }
+
+    final line = Path()..moveTo(pts.first.dx, pts.first.dy);
+    for (var i = 0; i < pts.length - 1; i++) {
+      final p0 = pts[i];
+      final p1 = pts[i + 1];
+      final cx = (p0.dx + p1.dx) / 2;
+      line.cubicTo(cx, p0.dy, cx, p1.dy, p1.dx, p1.dy);
+    }
+
     if (fill) {
       final area = Path.from(line)
         ..lineTo(size.width, size.height)
         ..lineTo(0, size.height)
         ..close();
-      canvas.drawPath(area, Paint()..color = color.withValues(alpha: 0.14));
+      final rect = Rect.fromLTWH(0, 0, size.width, size.height);
+      canvas.drawPath(
+        area,
+        Paint()
+          ..shader = LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [
+              color.withValues(alpha: 0.22),
+              color.withValues(alpha: 0.0),
+            ],
+          ).createShader(rect),
+      );
     }
+
     canvas.drawPath(
       line,
       Paint()
         ..color = color
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 2
+        ..strokeWidth = 2.0
+        ..strokeCap = StrokeCap.round
         ..strokeJoin = StrokeJoin.round,
     );
+
+    final idx = (activeIndex != null && activeIndex! >= 0 && activeIndex! < pts.length)
+        ? activeIndex!
+        : pts.length - 1;
+    final p = pts[idx];
+    if (activeIndex != null) {
+      canvas.drawLine(
+        Offset(p.dx, 0),
+        Offset(p.dx, size.height),
+        Paint()
+          ..color = color.withValues(alpha: 0.35)
+          ..strokeWidth = 1,
+      );
+    }
+    canvas.drawCircle(p, activeIndex != null ? 5.0 : 3.5, Paint()..color = surfaceColor);
+    canvas.drawCircle(p, activeIndex != null ? 3.5 : 2.5, Paint()..color = color);
   }
 
   @override
   bool shouldRepaint(_OasisLinePainter old) =>
-      !identical(old.ys, ys) || old.color != color || old.gridColor != gridColor;
+      !identical(old.ys, ys) ||
+      old.color != color ||
+      old.gridColor != gridColor ||
+      old.surfaceColor != surfaceColor ||
+      old.activeIndex != activeIndex ||
+      old.showAverageLine != showAverageLine;
 }
 
 ({Color dot, String label, Color fg, Color bg}) machineLook(

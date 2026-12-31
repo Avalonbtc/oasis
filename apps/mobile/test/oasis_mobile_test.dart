@@ -262,7 +262,7 @@ void main() {
         );
 
         await tester.pumpAndSettle();
-        expect(find.text('矿场总览'), findsOneWidget);
+        expect(find.text('Oasis'), findsOneWidget);
         expect(tester.takeException(), isNull);
 
         await tester.tap(find.text('矿机').last);
@@ -521,14 +521,22 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
+      // First screen is clean alert feed with diagnostics collapsed into AppBar pill.
+      expect(find.text('Oasis 测试推送'), findsOneWidget);
+      expect(find.text('推送链路已连通。'), findsOneWidget);
+      final diagPill = find.text('通道异常').evaluate().isNotEmpty
+          ? find.text('通道异常')
+          : find.text('通道正常');
+      expect(diagPill, findsOneWidget);
+      await tester.tap(diagPill);
+      await tester.pumpAndSettle();
+      expect(find.text('通道诊断与测试'), findsOneWidget);
       expect(find.text('SSE 实时'), findsOneWidget);
       expect(find.text('FCM 已配'), findsOneWidget);
       expect(find.text('APNs 已配'), findsOneWidget);
       expect(find.text('云设备 1'), findsOneWidget);
       expect(find.text('服务端测试'), findsOneWidget);
       expect(find.text('通知栏测试'), findsOneWidget);
-      expect(find.text('Oasis 测试推送'), findsOneWidget);
-      expect(find.text('推送链路已连通。'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
   });
@@ -1323,6 +1331,97 @@ void main() {
       final restored = ServerProfile.fromJson(profile.toJson());
       expect(restored.isReadOnly, isTrue);
       expect(profile.copyWith(role: 'admin').isReadOnly, isFalse);
+    });
+  });
+
+  group('Swiss editorial dashboard & multi-coin fleet history', () {
+    test('ThemeModeNotifier defaults to ThemeMode.system', () {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      expect(container.read(themeModeProvider), ThemeMode.system);
+    });
+
+    test('FleetHistoryModel parses multi-coin payload and points accurately', () {
+      final model = FleetHistoryModel.fromJson({
+        'hours': 24,
+        'coin': 'PRL',
+        'algorithm': 'pyrinhash',
+        'current_hs': 1420000000,
+        'avg_hs': 1410000000,
+        'min_hs': 1390000000,
+        'max_hs': 1430000000,
+        'delta_pct': 1.4,
+        'coins': [
+          {
+            'coin': 'XMR',
+            'algorithm': 'rx/0',
+            'current_hs': 562080,
+            'rigs': 8,
+            'is_gpu': false,
+          },
+          {
+            'coin': 'PRL',
+            'algorithm': 'pyrinhash',
+            'current_hs': 1420000000,
+            'rigs': 2,
+            'is_gpu': true,
+          },
+        ],
+        'points': [
+          {'at': '2026-12-30T15:00:00Z', 'hs': 1400000000, 'rigs': 2},
+          {'at': '2026-12-31T15:00:00Z', 'hs': 1420000000, 'rigs': 2},
+        ],
+      });
+      expect(model.coin, 'PRL');
+      expect(model.coins.length, 2);
+      expect(model.coins[1].isGpu, isTrue);
+      expect(model.points.length, 2);
+      expect(model.deltaPct, closeTo(1.4, 0.001));
+    });
+
+    test('computeFarmSummary tracks separate CPU and GPU thermal ranges', () {
+      final cpuRig = deriveMachine(
+        const MachineSummary(
+          id: 'cpu-1',
+          name: '7702-01',
+          host: '10.0.0.1',
+          groupName: 'cpu',
+          online: true,
+          offlineReason: '',
+          sensorCount: 0,
+          system: {'cpu_temp_c': 53.0, 'cpu_power_w': 307.0},
+          hardware: {'cpu': {'logical_cpus': 256}},
+        ),
+        fixedNow,
+      );
+      final gpuRig = deriveMachine(
+        const MachineSummary(
+          id: 'gpu-1',
+          name: 'gpu-01',
+          host: '10.0.0.2',
+          groupName: 'gpu',
+          online: true,
+          offlineReason: '',
+          sensorCount: 0,
+          system: {
+            'cpu_temp_c': 48.0,
+            'gpus': [
+              {'id': '0', 'temp_c': 62.0, 'power_w': 230.0},
+              {'id': '1', 'temp_c': 68.0, 'power_w': 240.0},
+            ],
+          },
+          hardware: {'gpus': [{'id': '0'}, {'id': '1'}]},
+        ),
+        fixedNow,
+      );
+      final sum = computeFarmSummary([cpuRig, gpuRig]);
+      expect(sum.gpuRigs, 1);
+      expect(sum.totalGpus, 2);
+      expect(sum.minCpuTempC, 48.0);
+      expect(sum.maxCpuTempC, 53.0);
+      expect(sum.minGpuTempC, 62.0);
+      expect(sum.maxGpuTempC, 68.0);
+      expect(sum.maxTempC, 68.0);
     });
   });
 }

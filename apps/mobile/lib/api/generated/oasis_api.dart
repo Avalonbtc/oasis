@@ -664,6 +664,96 @@ class DeviceSessionModel {
       );
 }
 
+class FleetHistoryPoint {
+  final DateTime at;
+  final double hs;
+  final int rigs;
+
+  const FleetHistoryPoint({
+    required this.at,
+    required this.hs,
+    required this.rigs,
+  });
+
+  factory FleetHistoryPoint.fromJson(Map<String, dynamic> json) =>
+      FleetHistoryPoint(
+        at: DateTime.tryParse('${json['at']}') ?? DateTime.now().toUtc(),
+        hs: (json['hs'] as num?)?.toDouble() ?? 0,
+        rigs: (json['rigs'] as num?)?.toInt() ?? 0,
+      );
+}
+
+class FleetHistoryCoin {
+  final String coin;
+  final String algorithm;
+  final double currentHs;
+  final int rigs;
+  final bool isGpu;
+
+  const FleetHistoryCoin({
+    required this.coin,
+    this.algorithm = '',
+    required this.currentHs,
+    required this.rigs,
+    this.isGpu = false,
+  });
+
+  factory FleetHistoryCoin.fromJson(Map<String, dynamic> json) =>
+      FleetHistoryCoin(
+        coin: (json['coin'] as String?) ?? '',
+        algorithm: (json['algorithm'] as String?) ?? '',
+        currentHs: (json['current_hs'] as num?)?.toDouble() ?? 0,
+        rigs: (json['rigs'] as num?)?.toInt() ?? 0,
+        isGpu: (json['is_gpu'] as bool?) ?? false,
+      );
+}
+
+class FleetHistoryModel {
+  final int hours;
+  final String coin;
+  final String algorithm;
+  final double currentHs;
+  final double avgHs;
+  final double minHs;
+  final double maxHs;
+  final double deltaPct;
+  final List<FleetHistoryCoin> coins;
+  final List<FleetHistoryPoint> points;
+
+  const FleetHistoryModel({
+    required this.hours,
+    this.coin = '',
+    this.algorithm = '',
+    this.currentHs = 0,
+    this.avgHs = 0,
+    this.minHs = 0,
+    this.maxHs = 0,
+    this.deltaPct = 0,
+    this.coins = const [],
+    this.points = const [],
+  });
+
+  factory FleetHistoryModel.fromJson(Map<String, dynamic> json) =>
+      FleetHistoryModel(
+        hours: (json['hours'] as num?)?.toInt() ?? 24,
+        coin: (json['coin'] as String?) ?? '',
+        algorithm: (json['algorithm'] as String?) ?? '',
+        currentHs: (json['current_hs'] as num?)?.toDouble() ?? 0,
+        avgHs: (json['avg_hs'] as num?)?.toDouble() ?? 0,
+        minHs: (json['min_hs'] as num?)?.toDouble() ?? 0,
+        maxHs: (json['max_hs'] as num?)?.toDouble() ?? 0,
+        deltaPct: (json['delta_pct'] as num?)?.toDouble() ?? 0,
+        coins: ((json['coins'] as List<dynamic>?) ?? const [])
+            .whereType<Map<String, dynamic>>()
+            .map(FleetHistoryCoin.fromJson)
+            .toList(),
+        points: ((json['points'] as List<dynamic>?) ?? const [])
+            .whereType<Map<String, dynamic>>()
+            .map(FleetHistoryPoint.fromJson)
+            .toList(),
+      );
+}
+
 class OasisApiClient {
   final Dio dio;
   const OasisApiClient(this.dio);
@@ -711,6 +801,21 @@ class OasisApiClient {
       'push_token': pushToken,
       'apns_sandbox': apnsSandbox,
     });
+  }
+
+  Future<FleetHistoryModel> getFleetHistory({
+    String? farmId,
+    String? coin,
+    int hours = 24,
+    int limit = 96,
+  }) async {
+    final res = await dio.get('/api/v1/telemetry/history', queryParameters: {
+      if (farmId != null && farmId.isNotEmpty) 'farm_id': farmId,
+      if (coin != null && coin.isNotEmpty) 'coin': coin,
+      'hours': hours,
+      'limit': limit,
+    });
+    return FleetHistoryModel.fromJson(res.data as Map<String, dynamic>);
   }
 
   Future<List<FarmModel>> listFarms() async {

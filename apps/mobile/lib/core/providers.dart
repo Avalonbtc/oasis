@@ -23,7 +23,7 @@ class ThemeModeNotifier extends Notifier<ThemeMode> {
   @override
   ThemeMode build() {
     unawaited(_load());
-    return ThemeMode.dark;
+    return ThemeMode.system;
   }
 
   Future<void> _load() async {
@@ -614,6 +614,18 @@ final machineMessagesProvider =
   final api = ref.watch(oasisApiProvider);
   if (api == null) return const [];
   return api.listMachineMessages(machineId);
+});
+
+final fleetHistoryProvider = FutureProvider.family<
+    FleetHistoryModel,
+    ({String? farmId, String? coin, int hours})>((ref, args) async {
+  final api = ref.watch(oasisApiProvider);
+  if (api == null) return FleetHistoryModel(hours: args.hours);
+  return api.getFleetHistory(
+    farmId: args.farmId,
+    coin: args.coin,
+    hours: args.hours,
+  );
 });
 
 final machineHistoryProvider = FutureProvider.family<

@@ -61,33 +61,201 @@ class _AlertsPageState extends ConsumerState<AlertsPage> {
     }
   }
 
+  Future<void> _openDiagnosticsSheet({
+    required AlertChannelsModel? channels,
+    required bool sseOnline,
+    required bool readOnly,
+  }) async {
+    final c = context.c;
+    final monitorOn = OasisBackgroundMonitor.running;
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => DecoratedBox(
+        decoration: BoxDecoration(
+          color: c.surface,
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(22)),
+          border: Border(top: BorderSide(color: c.border, width: 0.6)),
+        ),
+        child: SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 14, 20, 20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Center(
+                  child: Container(
+                    width: 36,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: c.border,
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 16),
+                Row(
+                  children: [
+                    const Expanded(
+                      child: Text(
+                        '通道诊断与测试',
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: () => Navigator.pop(ctx),
+                      child: const Text('完成'),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    _ChannelPill(
+                      label: sseOnline ? 'SSE 实时' : 'SSE 重连中',
+                      ok: sseOnline,
+                    ),
+                    ValueListenableBuilder<bool>(
+                      valueListenable: PushService.instance.permissionNotifier,
+                      builder: (_, permOk, __) => _ChannelPill(
+                        label: permOk ? '系统通知' : '未授权通知',
+                        ok: permOk,
+                      ),
+                    ),
+                    if (OasisBackgroundMonitor.supported)
+                      _ChannelPill(
+                        label: monitorOn ? '后台守护' : '后台关闭',
+                        ok: monitorOn,
+                      ),
+                    if (channels != null) ...[
+                      _ChannelPill(
+                        label: channels.fcmConfigured ? 'FCM 已配' : 'FCM 未配',
+                        ok: channels.fcmConfigured,
+                      ),
+                      _ChannelPill(
+                        label: channels.apnsConfigured ? 'APNs 已配' : 'APNs 未配',
+                        ok: channels.apnsConfigured,
+                      ),
+                      _ChannelPill(
+                        label: '云设备 ${channels.registeredDevices.length}',
+                        ok: channels.registeredDevices.isNotEmpty,
+                      ),
+                    ],
+                  ],
+                ),
+                const SizedBox(height: 16),
+                Row(
+                  children: [
+                    if (!readOnly) ...[
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: _sendingServerTest
+                              ? null
+                              : () {
+                                  Navigator.pop(ctx);
+                                  _sendServerTest();
+                                },
+                          icon: const Icon(Icons.bolt_rounded, size: 16),
+                          label: const Text('服务端测试'),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                    ],
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: () {
+                          Navigator.pop(ctx);
+                          _sendSystemShadeTest();
+                        },
+                        icon: const Icon(
+                          Icons.notifications_active_outlined,
+                          size: 16,
+                        ),
+                        label: const Text('通知栏测试'),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = context.c;
     final deliveriesAsync = ref.watch(alertDeliveriesProvider);
     final channels = ref.watch(alertChannelsProvider).valueOrNull;
     final sseOnline = ref.watch(sseConnectedProvider);
-    final monitorOn = OasisBackgroundMonitor.running;
     final readOnly = ref.watch(isReadOnlyProvider);
+    final channelsOk = sseOnline &&
+        (channels == null ||
+            channels.apnsConfigured ||
+            channels.fcmConfigured);
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('通知'),
-        actions: readOnly
-            ? null
-            : [
-                IconButton(
-                  tooltip: '测试推送',
-                  onPressed: _sendingServerTest ? null : _sendServerTest,
-                  icon: const Icon(Icons.notifications_active_outlined),
+        titleSpacing: 16,
+        title: const Text(
+          '通知',
+          style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700),
+        ),
+        actions: [
+          Padding(
+            padding: const EdgeInsets.only(right: 4),
+            child: Center(
+              child: InkWell(
+                borderRadius: BorderRadius.circular(999),
+                onTap: () => _openDiagnosticsSheet(
+                  channels: channels,
+                  sseOnline: sseOnline,
+                  readOnly: readOnly,
                 ),
-                IconButton(
-                  tooltip: '告警规则',
-                  onPressed: () =>
-                      pushOasisPage(context, const AlertRulesPage()),
-                  icon: const Icon(Icons.tune_rounded),
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: channelsOk ? c.okBg : c.amberBg,
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Padding(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        StatusDot(channelsOk ? c.ok : c.amber, size: 6),
+                        const SizedBox(width: 5),
+                        Text(
+                          channelsOk ? '通道正常' : '通道异常',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: channelsOk ? c.okText : c.amberText,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                 ),
-              ],
+              ),
+            ),
+          ),
+          if (!readOnly)
+            IconButton(
+              tooltip: '告警规则',
+              onPressed: () => pushOasisPage(context, const AlertRulesPage()),
+              icon: Icon(Icons.tune_rounded, size: 20, color: c.text2),
+            ),
+        ],
       ),
       body: deliveriesAsync.when(
         loading: () => const Center(child: CircularProgressIndicator()),
@@ -104,171 +272,145 @@ class _AlertsPageState extends ConsumerState<AlertsPage> {
             };
           }).toList();
 
-          final entries = <Object>[];
-          String? day;
+          // Group alerts by day label into Swiss hairline cards.
+          final groups = <({String day, List<AlertDeliveryModel> items})>[];
           for (final a in shown) {
             final d = formatDayLabel(a.createdAt);
-            if (d != day) {
-              entries.add(d);
-              day = d;
+            if (groups.isEmpty || groups.last.day != d) {
+              groups.add((day: d, items: [a]));
+            } else {
+              groups.last.items.add(a);
             }
-            entries.add(a);
           }
 
           final bottomPad = OasisResponsive.bottomScrollPadding(context);
           return AdaptiveWidthFrame(
             child: Column(
               children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-                child: OasisPanel(
-                  padding: const EdgeInsets.all(12),
-                  child: Column(
+                SizedBox(
+                  height: 38,
+                  child: ListView(
+                    scrollDirection: Axis.horizontal,
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
                     children: [
-                      Wrap(
-                        spacing: 6,
-                        runSpacing: 6,
-                        children: [
-                          _ChannelPill(
-                            label: sseOnline ? 'SSE 实时' : 'SSE 重连中',
-                            ok: sseOnline,
-                          ),
-                          ValueListenableBuilder<bool>(
-                            valueListenable:
-                                PushService.instance.permissionNotifier,
-                            builder: (_, permOk, __) => _ChannelPill(
-                              label: permOk ? '系统通知' : '未授权通知',
-                              ok: permOk,
+                      for (final f in const [
+                        ('all', '全部'),
+                        ('offline', '离线'),
+                        ('overheat', '高温'),
+                        ('fault', '故障'),
+                        ('recovered', '恢复'),
+                      ])
+                        GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: () => setState(() => _filter = f.$1),
+                          child: Padding(
+                            padding: const EdgeInsets.only(right: 20),
+                            child: Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Text(
+                                  f.$2,
+                                  style: TextStyle(
+                                    fontSize: 13.5,
+                                    fontWeight: _filter == f.$1
+                                        ? FontWeight.w600
+                                        : FontWeight.w400,
+                                    color:
+                                        _filter == f.$1 ? c.text : c.muted,
+                                  ),
+                                ),
+                                const SizedBox(height: 5),
+                                Container(
+                                  width: 22,
+                                  height: 2,
+                                  decoration: BoxDecoration(
+                                    color: _filter == f.$1
+                                        ? c.text
+                                        : Colors.transparent,
+                                    borderRadius: BorderRadius.circular(1),
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
-                          if (OasisBackgroundMonitor.supported)
-                            _ChannelPill(
-                              label: monitorOn ? '后台守护' : '后台关闭',
-                              ok: monitorOn,
-                            ),
-                          if (channels != null) ...[
-                            _ChannelPill(
-                              label: channels.fcmConfigured
-                                  ? 'FCM 已配'
-                                  : 'FCM 未配',
-                              ok: channels.fcmConfigured,
-                            ),
-                            _ChannelPill(
-                              label: channels.apnsConfigured
-                                  ? 'APNs 已配'
-                                  : 'APNs 未配',
-                              ok: channels.apnsConfigured,
-                            ),
-                            _ChannelPill(
-                              label:
-                                  '云设备 ${channels.registeredDevices.length}',
-                              ok: channels.registeredDevices.isNotEmpty,
-                            ),
-                          ],
-                        ],
-                      ),
-                      const SizedBox(height: 10),
-                      Row(
-                        children: [
-                          if (!readOnly) ...[
-                            Expanded(
-                              child: OutlinedButton.icon(
-                                onPressed: _sendingServerTest
-                                    ? null
-                                    : _sendServerTest,
-                                icon: const Icon(Icons.bolt_rounded, size: 16),
-                                label: const Text('服务端测试'),
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                          ],
-                          Expanded(
-                            child: OutlinedButton.icon(
-                              onPressed: _sendSystemShadeTest,
-                              icon: const Icon(
-                                Icons.notifications_active_outlined,
-                                size: 16,
-                              ),
-                              label: const Text('通知栏测试'),
-                            ),
-                          ),
-                        ],
-                      ),
+                        ),
                     ],
                   ),
                 ),
-              ),
-              SizedBox(
-                height: 44,
-                child: ListView(
-                  scrollDirection: Axis.horizontal,
-                  padding: const EdgeInsets.fromLTRB(16, 2, 16, 2),
-                  children: [
-                    for (final f in const [
-                      ('all', '全部'),
-                      ('offline', '离线'),
-                      ('overheat', '高温'),
-                      ('fault', '故障'),
-                      ('recovered', '恢复'),
-                    ])
-                      Padding(
-                        padding: const EdgeInsets.only(right: 8),
-                        child: ChoiceChip(
-                          label: Text(f.$2),
-                          selected: _filter == f.$1,
-                          onSelected: (_) => setState(() => _filter = f.$1),
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-              Expanded(
-                child: entries.isEmpty
-                    ? RefreshIndicator(
-                        onRefresh: () async {
-                          ref.invalidate(alertDeliveriesProvider);
-                          await ref.read(alertDeliveriesProvider.future);
-                        },
-                        child: ListView(
-                          physics: OasisMotion.scrollPhysics,
-                          padding: EdgeInsets.only(bottom: bottomPad),
-                          children: const [
-                            EmptyHint(
-                              '没有通知。\n点上方「服务端测试」或「通知栏测试」体验推送链路。',
-                              icon: Icons.notifications_none_rounded,
-                            ),
-                          ],
-                        ),
-                      )
-                    : RefreshIndicator(
-                        onRefresh: () async {
-                          ref.invalidate(alertDeliveriesProvider);
-                          await ref.read(alertDeliveriesProvider.future);
-                        },
-                        child: ListView.builder(
-                          physics: OasisMotion.scrollPhysics,
-                          padding: EdgeInsets.fromLTRB(16, 0, 16, bottomPad),
-                          itemCount: entries.length,
-                          itemBuilder: (_, i) {
-                            final e = entries[i];
-                            if (e is String) {
+                Divider(height: 1, color: c.divider),
+                Expanded(
+                  child: groups.isEmpty
+                      ? RefreshIndicator(
+                          onRefresh: () async {
+                            ref.invalidate(alertDeliveriesProvider);
+                            await ref.read(alertDeliveriesProvider.future);
+                          },
+                          child: ListView(
+                            physics: OasisMotion.scrollPhysics,
+                            padding: EdgeInsets.only(bottom: bottomPad),
+                            children: const [
+                              EmptyHint(
+                                '没有通知。\n点右上角「通道正常」可进行推送诊断与测试。',
+                                icon: Icons.notifications_none_rounded,
+                              ),
+                            ],
+                          ),
+                        )
+                      : RefreshIndicator(
+                          onRefresh: () async {
+                            ref.invalidate(alertDeliveriesProvider);
+                            await ref.read(alertDeliveriesProvider.future);
+                          },
+                          child: ListView.builder(
+                            physics: OasisMotion.scrollPhysics,
+                            padding: EdgeInsets.fromLTRB(16, 12, 16, bottomPad),
+                            itemCount: groups.length,
+                            itemBuilder: (_, gi) {
+                              final g = groups[gi];
                               return Padding(
-                                padding:
-                                    const EdgeInsets.only(top: 14, bottom: 4),
-                                child: Text(
-                                  e,
-                                  style:
-                                      TextStyle(fontSize: 12, color: c.muted),
+                                padding: const EdgeInsets.only(bottom: 16),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Padding(
+                                      padding: const EdgeInsets.only(
+                                        left: 4,
+                                        bottom: 8,
+                                      ),
+                                      child: Text(
+                                        g.day,
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w500,
+                                          color: c.muted,
+                                        ),
+                                      ),
+                                    ),
+                                    OasisPanel(
+                                      padding: EdgeInsets.zero,
+                                      radius: 18,
+                                      child: Column(
+                                        children: [
+                                          for (int i = 0;
+                                              i < g.items.length;
+                                              i++)
+                                            _DeliveryTile(
+                                              g.items[i],
+                                              showDivider:
+                                                  i < g.items.length - 1,
+                                            ),
+                                        ],
+                                      ),
+                                    ),
+                                  ],
                                 ),
                               );
-                            }
-                            return _DeliveryTile(e as AlertDeliveryModel);
-                          },
+                            },
+                          ),
                         ),
-                      ),
-              ),
-            ],
-          ),
+                ),
+              ],
+            ),
           );
         },
       ),
@@ -289,10 +431,10 @@ class _ChannelPill extends StatelessWidget {
     return DecoratedBox(
       decoration: BoxDecoration(
         color: bg,
-        borderRadius: BorderRadius.circular(999),
+        borderRadius: BorderRadius.circular(6),
       ),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -302,7 +444,7 @@ class _ChannelPill extends StatelessWidget {
               label,
               style: TextStyle(
                 color: fg,
-                fontSize: 11,
+                fontSize: 11.5,
                 fontWeight: FontWeight.w600,
               ),
             ),
@@ -314,18 +456,19 @@ class _ChannelPill extends StatelessWidget {
 }
 
 class _DeliveryTile extends StatelessWidget {
-  const _DeliveryTile(this.a);
+  const _DeliveryTile(this.a, {this.showDivider = true});
   final AlertDeliveryModel a;
+  final bool showDivider;
 
   @override
   Widget build(BuildContext context) {
     final c = context.c;
-    final (fg, bg, icon) = switch (a.eventKind) {
-      'recovered' => (c.okText, c.okBg, Icons.check_rounded),
-      'overheat' => (c.amberText, c.amberBg, Icons.thermostat_rounded),
-      'fault' => (c.badText, c.badBg, Icons.warning_amber_rounded),
-      'offline' => (c.badText, c.badBg, Icons.cloud_off_rounded),
-      _ => (c.blueText, c.blueBg, Icons.notifications_outlined),
+    final dotColor = switch (a.eventKind) {
+      'recovered' => c.ok,
+      'overheat' => c.amber,
+      'fault' => c.bad,
+      'offline' => c.bad,
+      _ => c.muted,
     };
 
     final machineId = a.route.startsWith('/machines/')
@@ -341,22 +484,18 @@ class _DeliveryTile extends StatelessWidget {
               ),
       child: DecoratedBox(
         decoration: BoxDecoration(
-          border: Border(bottom: BorderSide(color: c.divider)),
+          border: showDivider
+              ? Border(bottom: BorderSide(color: c.divider, width: 0.6))
+              : null,
         ),
         child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 12),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              DecoratedBox(
-                decoration: BoxDecoration(
-                  color: bg,
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: SizedBox.square(
-                  dimension: 36,
-                  child: Icon(icon, color: fg, size: 19),
-                ),
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: StatusDot(dotColor, size: 7),
               ),
               const SizedBox(width: 12),
               Expanded(
@@ -368,12 +507,16 @@ class _DeliveryTile extends StatelessWidget {
                         Expanded(
                           child: Text(
                             a.title,
-                            style: const TextStyle(fontWeight: FontWeight.w600),
+                            style: const TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w600,
+                            ),
                           ),
                         ),
+                        const SizedBox(width: 8),
                         Text(
                           formatClock(a.createdAt),
-                          style: OasisTheme.monoStyle
+                          style: OasisTheme.tabularStyle
                               .copyWith(fontSize: 12, color: c.muted),
                         ),
                       ],
@@ -381,12 +524,8 @@ class _DeliveryTile extends StatelessWidget {
                     const SizedBox(height: 3),
                     Text(
                       a.body,
-                      style: TextStyle(fontSize: 13, color: c.text2, height: 1.4),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      '${a.platform.toUpperCase()} · ${a.status}${machineId.isNotEmpty ? ' · 点击查看矿机' : ''}',
-                      style: TextStyle(fontSize: 11.5, color: c.muted),
+                      style:
+                          TextStyle(fontSize: 13, color: c.text2, height: 1.4),
                     ),
                   ],
                 ),

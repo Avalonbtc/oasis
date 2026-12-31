@@ -9,6 +9,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"regexp"
+	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -65,6 +67,95 @@ type historyInput struct {
 type historyOutput struct {
 	Body struct {
 		Samples []json.RawMessage `json:"samples"`
+	}
+}
+
+type fleetHistoryInput struct {
+	FarmID string `query:"farm_id"`
+	Coin   string `query:"coin"`
+	Hours  int    `query:"hours" default:"24" minimum:"1" maximum:"168"`
+	Limit  int    `query:"limit" default:"96" minimum:"10" maximum:"240"`
+}
+
+type fleetHistoryCoin struct {
+	Coin      string  `json:"coin"`
+	Algorithm string  `json:"algorithm,omitempty"`
+	CurrentHS float64 `json:"current_hs"`
+	Rigs      int     `json:"rigs"`
+	IsGPU     bool    `json:"is_gpu"`
+}
+
+type fleetHistoryPoint struct {
+	At   time.Time `json:"at"`
+	HS   float64   `json:"hs"`
+	Rigs int       `json:"rigs"`
+}
+
+type fleetHistoryBody struct {
+	Hours     int                 `json:"hours"`
+	Coin      string              `json:"coin"`
+	Algorithm string              `json:"algorithm,omitempty"`
+	CurrentHS float64             `json:"current_hs"`
+	AvgHS     float64             `json:"avg_hs"`
+	MinHS     float64             `json:"min_hs"`
+	MaxHS     float64             `json:"max_hs"`
+	DeltaPct  float64             `json:"delta_pct"`
+	Coins     []fleetHistoryCoin  `json:"coins"`
+	Points    []fleetHistoryPoint `json:"points"`
+}
+
+type fleetHistoryOutput struct {
+	Body fleetHistoryBody
+}
+
+type fleetHistCacheEntry struct {
+	body      fleetHistoryBody
+	expiresAt time.Time
+}
+
+type fleetHistoryCache struct {
+	ttl     time.Duration
+	mu      sync.Mutex
+	entries map[string]fleetHistCacheEntry
+	sf      singleflight.Group
+}
+
+func newFleetHistoryCache(ttl time.Duration) *fleetHistoryCache {
+	return &fleetHistoryCache{
+		ttl:     ttl,
+		entries: make(map[string]fleetHistCacheEntry),
+	}
+}
+
+func (c *fleetHistoryCache) get(key string, now time.Time) (fleetHistoryBody, bool) {
+	if c == nil {
+		return fleetHistoryBody{}, false
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	ent, ok := c.entries[key]
+	if !ok || now.After(ent.expiresAt) {
+		return fleetHistoryBody{}, false
+	}
+	return ent.body, true
+}
+
+func (c *fleetHistoryCache) set(key string, body fleetHistoryBody, now time.Time) {
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if len(c.entries) > 64 {
+		for k, v := range c.entries {
+			if now.After(v.expiresAt) {
+				delete(c.entries, k)
+			}
+		}
+	}
+	c.entries[key] = fleetHistCacheEntry{
+		body:      body,
+		expiresAt: now.Add(c.ttl),
 	}
 }
 
@@ -477,6 +568,55 @@ func (s *server) registerTelemetryRoutes(api huma.API) {
 	})
 
 	huma.Register(api, huma.Operation{
+		OperationID: "get-fleet-history",
+		Method:      http.MethodGet,
+		Path:        "/api/v1/telemetry/history",
+		Summary:     "Get aggregated multi-coin historical hashrate curve for a farm",
+		Tags:        []string{"telemetry"},
+		Security:    sec,
+	}, func(ctx context.Context, in *fleetHistoryInput) (*fleetHistoryOutput, error) {
+		if _, err := requireAuth(ctx); err != nil {
+			return nil, mapDomainError(err, s.logger)
+		}
+		hours := in.Hours
+		if hours <= 0 {
+			hours = 24
+		} else if hours > 168 {
+			hours = 168
+		}
+		limit := in.Limit
+		if limit < 10 {
+			limit = 96
+		} else if limit > 240 {
+			limit = 240
+		}
+		farmID := strings.TrimSpace(in.FarmID)
+		reqCoin := strings.ToUpper(strings.TrimSpace(in.Coin))
+		cacheKey := farmID + "|" + reqCoin + "|" + strconv.Itoa(hours) + "|" + strconv.Itoa(limit)
+
+		now := s.now().UTC()
+		if cached, ok := s.fleetHistCache.get(cacheKey, now); ok {
+			return &fleetHistoryOutput{Body: cached}, nil
+		}
+
+		res, err, _ := s.fleetHistCache.sf.Do(cacheKey, func() (any, error) {
+			if cached, ok := s.fleetHistCache.get(cacheKey, s.now().UTC()); ok {
+				return cached, nil
+			}
+			body, err := s.computeFleetHistory(ctx, farmID, reqCoin, hours, limit, s.now().UTC())
+			if err != nil {
+				return fleetHistoryBody{}, err
+			}
+			s.fleetHistCache.set(cacheKey, body, s.now().UTC())
+			return body, nil
+		})
+		if err != nil {
+			return nil, mapDomainError(err, s.logger)
+		}
+		return &fleetHistoryOutput{Body: res.(fleetHistoryBody)}, nil
+	})
+
+	huma.Register(api, huma.Operation{
 		OperationID: "get-machine-messages",
 		Method:      http.MethodGet,
 		Path:        "/api/v1/machines/{id}/messages",
@@ -702,4 +842,280 @@ func (s *server) registerTelemetryRoutes(api huma.API) {
 		out.Body.Events = evs
 		return out, nil
 	})
+}
+
+type histMiningInst struct {
+	Stats *struct {
+		Coin       string   `json:"coin"`
+		Algorithm  string   `json:"algorithm"`
+		HashrateHS *float64 `json:"hashrate_hs"`
+	} `json:"stats"`
+	ConfiguredCoin string `json:"configured_coin"`
+	ConfiguredAlgo string `json:"configured_algo"`
+}
+
+func machineHasGPUs(hwRaw json.RawMessage) bool {
+	if len(hwRaw) == 0 {
+		return false
+	}
+	var hw struct {
+		GPUs []json.RawMessage `json:"gpus"`
+	}
+	if err := json.Unmarshal(hwRaw, &hw); err != nil {
+		return false
+	}
+	return len(hw.GPUs) > 0
+}
+
+func (s *server) computeFleetHistory(ctx context.Context, farmID, reqCoin string, hours, limit int, now time.Time) (fleetHistoryBody, error) {
+	body := fleetHistoryBody{
+		Hours:  hours,
+		Coins:  []fleetHistoryCoin{},
+		Points: []fleetHistoryPoint{},
+	}
+	if s.fleet == nil {
+		return body, nil
+	}
+	items, err := s.fleet.ListMachines(ctx)
+	if err != nil {
+		return body, err
+	}
+	s.overlayLiveTelemetry(items)
+
+	filtered := make([]fleet.MachineView, 0, len(items))
+	for _, m := range items {
+		if farmID != "" && m.FarmID != farmID {
+			continue
+		}
+		filtered = append(filtered, m)
+	}
+
+	type coinAgg struct {
+		coin  string
+		algo  string
+		hs    float64
+		rigs  map[string]struct{}
+		isGPU bool
+	}
+	coinMap := make(map[string]*coinAgg)
+	for _, m := range filtered {
+		isGPU := machineHasGPUs(m.Status.Hardware)
+		if !m.Status.Online || len(m.Status.Mining) == 0 {
+			continue
+		}
+		var insts []histMiningInst
+		if err := json.Unmarshal(m.Status.Mining, &insts); err != nil {
+			continue
+		}
+		for _, it := range insts {
+			if it.Stats == nil || it.Stats.HashrateHS == nil || *it.Stats.HashrateHS <= 0 {
+				continue
+			}
+			coin := strings.ToUpper(strings.TrimSpace(it.Stats.Coin))
+			if coin == "" {
+				coin = strings.ToUpper(strings.TrimSpace(it.ConfiguredCoin))
+			}
+			if coin == "" {
+				coin = "UNKNOWN"
+			}
+			algo := strings.TrimSpace(it.Stats.Algorithm)
+			if algo == "" {
+				algo = strings.TrimSpace(it.ConfiguredAlgo)
+			}
+			agg, ok := coinMap[coin]
+			if !ok {
+				agg = &coinAgg{coin: coin, algo: algo, rigs: make(map[string]struct{}), isGPU: isGPU}
+				coinMap[coin] = agg
+			} else if agg.algo == "" && algo != "" {
+				agg.algo = algo
+			}
+			if isGPU {
+				agg.isGPU = true
+			}
+			agg.hs += *it.Stats.HashrateHS
+			agg.rigs[m.ID] = struct{}{}
+		}
+	}
+
+	coins := make([]fleetHistoryCoin, 0, len(coinMap))
+	for _, agg := range coinMap {
+		coins = append(coins, fleetHistoryCoin{
+			Coin:      agg.coin,
+			Algorithm: agg.algo,
+			CurrentHS: agg.hs,
+			Rigs:      len(agg.rigs),
+			IsGPU:     agg.isGPU,
+		})
+	}
+	sort.Slice(coins, func(i, j int) bool {
+		if coins[i].Rigs != coins[j].Rigs {
+			return coins[i].Rigs > coins[j].Rigs
+		}
+		if coins[i].CurrentHS != coins[j].CurrentHS {
+			return coins[i].CurrentHS > coins[j].CurrentHS
+		}
+		return coins[i].Coin < coins[j].Coin
+	})
+	body.Coins = coins
+
+	targetCoin := reqCoin
+	if targetCoin == "" && len(coins) > 0 {
+		targetCoin = coins[0].Coin
+	}
+	body.Coin = targetCoin
+	for _, c := range coins {
+		if c.Coin == targetCoin {
+			body.Algorithm = c.Algorithm
+			body.CurrentHS = c.CurrentHS
+			break
+		}
+	}
+
+	bucketSec := int64(900)
+	switch {
+	case hours <= 1:
+		bucketSec = 60
+	case hours <= 6:
+		bucketSec = 300
+	case hours <= 24:
+		bucketSec = 900
+	default:
+		bucketSec = 7200
+	}
+
+	from := now.Add(-time.Duration(hours) * time.Hour)
+	type bucketAgg struct {
+		machineHS map[string]float64
+	}
+	buckets := make(map[int64]*bucketAgg)
+
+	if s.telemetry != nil && len(filtered) > 0 {
+		for _, m := range filtered {
+			samples, err := s.telemetry.ListHistory(ctx, m.ID, "mining", from, now, limit)
+			if err != nil {
+				continue
+			}
+			for _, raw := range samples {
+				var wrap struct {
+					ObservedAt time.Time        `json:"observed_at"`
+					Data       []histMiningInst `json:"data"`
+				}
+				if err := json.Unmarshal(raw, &wrap); err != nil || wrap.ObservedAt.IsZero() {
+					continue
+				}
+				var hs float64
+				matched := false
+				for _, it := range wrap.Data {
+					if it.Stats == nil || it.Stats.HashrateHS == nil {
+						continue
+					}
+					c := strings.ToUpper(strings.TrimSpace(it.Stats.Coin))
+					if c == "" {
+						c = strings.ToUpper(strings.TrimSpace(it.ConfiguredCoin))
+					}
+					if targetCoin == "" {
+						if c != "" {
+							targetCoin = c
+							body.Coin = c
+							body.Algorithm = strings.TrimSpace(it.Stats.Algorithm)
+						}
+					}
+					if c == targetCoin {
+						hs += *it.Stats.HashrateHS
+						matched = true
+					}
+				}
+				if !matched || hs <= 0 {
+					continue
+				}
+				bKey := (wrap.ObservedAt.UTC().Unix() / bucketSec) * bucketSec
+				ba, ok := buckets[bKey]
+				if !ok {
+					ba = &bucketAgg{machineHS: make(map[string]float64)}
+					buckets[bKey] = ba
+				}
+				ba.machineHS[m.ID] = hs
+			}
+		}
+	}
+
+	keys := make([]int64, 0, len(buckets))
+	for k := range buckets {
+		keys = append(keys, k)
+	}
+	sort.Slice(keys, func(i, j int) bool { return keys[i] < keys[j] })
+
+	pts := make([]fleetHistoryPoint, 0, len(keys)+1)
+	for _, k := range keys {
+		ba := buckets[k]
+		var sum float64
+		for _, v := range ba.machineHS {
+			sum += v
+		}
+		pts = append(pts, fleetHistoryPoint{
+			At:   time.Unix(k, 0).UTC(),
+			HS:   sum,
+			Rigs: len(ba.machineHS),
+		})
+	}
+	// Append current live aggregate as latest point when available.
+	if body.CurrentHS > 0 {
+		rigs := 0
+		for _, c := range coins {
+			if c.Coin == targetCoin {
+				rigs = c.Rigs
+				break
+			}
+		}
+		if len(pts) == 0 || now.Sub(pts[len(pts)-1].At) >= 10*time.Second {
+			pts = append(pts, fleetHistoryPoint{
+				At:   now,
+				HS:   body.CurrentHS,
+				Rigs: rigs,
+			})
+		} else {
+			pts[len(pts)-1] = fleetHistoryPoint{
+				At:   now,
+				HS:   body.CurrentHS,
+				Rigs: rigs,
+			}
+		}
+	}
+
+	if len(pts) > limit {
+		sampled := make([]fleetHistoryPoint, limit)
+		step := float64(len(pts)-1) / float64(limit-1)
+		for i := 0; i < limit; i++ {
+			idx := int(float64(i)*step + 0.5)
+			if idx >= len(pts) {
+				idx = len(pts) - 1
+			}
+			sampled[i] = pts[idx]
+		}
+		pts = sampled
+	}
+	body.Points = pts
+
+	if len(pts) > 0 {
+		minHS, maxHS, sumHS := pts[0].HS, pts[0].HS, 0.0
+		for _, p := range pts {
+			if p.HS < minHS {
+				minHS = p.HS
+			}
+			if p.HS > maxHS {
+				maxHS = p.HS
+			}
+			sumHS += p.HS
+		}
+		body.MinHS = minHS
+		body.MaxHS = maxHS
+		body.AvgHS = sumHS / float64(len(pts))
+		if body.CurrentHS <= 0 {
+			body.CurrentHS = pts[len(pts)-1].HS
+		}
+		if pts[0].HS > 0 {
+			body.DeltaPct = ((pts[len(pts)-1].HS - pts[0].HS) / pts[0].HS) * 100.0
+		}
+	}
+	return body, nil
 }

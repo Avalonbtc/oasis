@@ -236,16 +236,19 @@ final class OasisNativeShellCoordinator: NSObject, UITabBarControllerDelegate, U
   )
   static let obsidianBg = UIColor(
     red: 14.0 / 255.0,
-    green: 18.0 / 255.0,
-    blue: 22.0 / 255.0,
+    green: 15.0 / 255.0,
+    blue: 17.0 / 255.0,
     alpha: 1.0
   )
   static let lightBg = UIColor(
-    red: 242.0 / 255.0,
-    green: 244.0 / 255.0,
-    blue: 247.0 / 255.0,
+    red: 247.0 / 255.0,
+    green: 246.0 / 255.0,
+    blue: 242.0 / 255.0,
     alpha: 1.0
   )
+  static let adaptiveBg = UIColor { traits in
+    traits.userInterfaceStyle == .dark ? obsidianBg : lightBg
+  }
 
   init(window: UIWindow, flutterVC: FlutterViewController) {
     self.window = window
@@ -262,7 +265,7 @@ final class OasisNativeShellCoordinator: NSObject, UITabBarControllerDelegate, U
     super.init()
 
     rootContainer.shellCoordinator = self
-    flutterVC.view.backgroundColor = Self.obsidianBg
+    flutterVC.view.backgroundColor = Self.adaptiveBg
     flutterVC.edgesForExtendedLayout = .all
     flutterVC.extendedLayoutIncludesOpaqueBars = true
 
@@ -344,7 +347,8 @@ final class OasisNativeShellCoordinator: NSObject, UITabBarControllerDelegate, U
       tabBarController.viewControllers = controllers
     }
 
-    window?.overrideUserInterfaceStyle = .dark
+    window?.overrideUserInterfaceStyle = .unspecified
+    window?.backgroundColor = Self.adaptiveBg
   }
 
   private func registerChannel() {
@@ -378,6 +382,8 @@ final class OasisNativeShellCoordinator: NSObject, UITabBarControllerDelegate, U
           self.rootContainer.view.backgroundColor = Self.lightBg
         case "system":
           self.window?.overrideUserInterfaceStyle = .unspecified
+          self.flutterVC.view.backgroundColor = Self.adaptiveBg
+          self.rootContainer.view.backgroundColor = Self.adaptiveBg
         default:
           self.window?.overrideUserInterfaceStyle = .dark
           self.flutterVC.view.backgroundColor = Self.obsidianBg

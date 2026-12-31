@@ -59,8 +59,9 @@ type server struct {
 	schedules     *schedules.Service
 	telemetry     TelemetryReader
 	enrollLimiter *enrollRateLimiter
-	telCache      *telemetrySnapshotCache
-	logger        *slog.Logger
+	telCache       *telemetrySnapshotCache
+	fleetHistCache *fleetHistoryCache
+	logger         *slog.Logger
 	now           func() time.Time
 }
 
@@ -106,8 +107,9 @@ func NewServer(cfg ServerConfig, deps Dependencies, logger *slog.Logger) (http.H
 		schedules: deps.Schedules,
 		telemetry:     deps.Telemetry,
 		enrollLimiter: newEnrollRateLimiter(),
-		telCache:      newTelemetrySnapshotCache(2*time.Second, deps.TelemetryCacheEpoch),
-		logger:        logger,
+		telCache:       newTelemetrySnapshotCache(2*time.Second, deps.TelemetryCacheEpoch),
+		fleetHistCache: newFleetHistoryCache(30 * time.Second),
+		logger:         logger,
 		now:           cfg.Now,
 	}
 	s.registerAuthRoutes(humaAPI)
