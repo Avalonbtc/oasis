@@ -370,16 +370,27 @@ class _HeroCard extends StatelessWidget {
                                         : Colors.transparent,
                                     borderRadius: BorderRadius.circular(999),
                                   ),
-                                  child: Text(
-                                    card.coin,
-                                    textAlign: TextAlign.center,
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w600,
-                                      color: activeCoin?.coin == card.coin
-                                          ? c.bg
-                                          : c.muted,
-                                    ),
+                                  child: Row(
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      OasisCoinIcon(
+                                        symbol: card.coin,
+                                        size: 13,
+                                      ),
+                                      const SizedBox(width: 5),
+                                      Text(
+                                        card.coin,
+                                        textAlign: TextAlign.center,
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w600,
+                                          color: activeCoin?.coin == card.coin
+                                              ? c.bg
+                                              : c.muted,
+                                        ),
+                                      ),
+                                    ],
                                   ),
                                 ),
                               ),
@@ -390,16 +401,28 @@ class _HeroCard extends StatelessWidget {
                   ),
                   const SizedBox(height: 14),
                 ] else ...[
-                  Text(
-                    activeCoin == null
-                        ? '全矿场总算力'
-                        : '总算力 · ${activeCoin!.coin}${activeCoin!.algorithm.isEmpty ? '' : ' (${activeCoin!.algorithm})'}',
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w500,
-                      letterSpacing: 0.2,
-                      color: c.muted,
-                    ),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (activeCoin != null) ...[
+                        OasisCoinIcon(symbol: activeCoin!.coin, size: 15),
+                        const SizedBox(width: 6),
+                      ],
+                      Flexible(
+                        child: Text(
+                          activeCoin == null
+                              ? '全矿场总算力'
+                              : '总算力 · ${activeCoin!.coin}${activeCoin!.algorithm.isEmpty ? '' : ' (${activeCoin!.algorithm})'}',
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w500,
+                            letterSpacing: 0.2,
+                            color: c.muted,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                   const SizedBox(height: 6),
                 ],

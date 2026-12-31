@@ -845,13 +845,70 @@ func (s *server) registerTelemetryRoutes(api huma.API) {
 }
 
 type histMiningInst struct {
-	Stats *struct {
+	Instance string `json:"instance"`
+	Stats    *struct {
 		Coin       string   `json:"coin"`
 		Algorithm  string   `json:"algorithm"`
 		HashrateHS *float64 `json:"hashrate_hs"`
 	} `json:"stats"`
 	ConfiguredCoin string `json:"configured_coin"`
 	ConfiguredAlgo string `json:"configured_algo"`
+}
+
+func inferCoinFromAlgo(algo string) string {
+	a := strings.ToLower(strings.TrimSpace(algo))
+	switch {
+	case a == "rx/0" || strings.HasPrefix(a, "randomx"):
+		return "XMR"
+	case strings.Contains(a, "pyrinhash"):
+		return "PRL"
+	case strings.Contains(a, "kawpow"):
+		return "RVN"
+	case strings.Contains(a, "kheavyhash"):
+		return "KAS"
+	case strings.Contains(a, "autolykos2"):
+		return "ERG"
+	case strings.Contains(a, "etchash"):
+		return "ETC"
+	case strings.Contains(a, "ethash"):
+		return "ETH"
+	case strings.Contains(a, "octopus"):
+		return "CFX"
+	case strings.Contains(a, "nexapow"):
+		return "NEXA"
+	case strings.Contains(a, "karlsenhash"):
+		return "KLS"
+	case strings.Contains(a, "sha512256d"):
+		return "RXD"
+	default:
+		return ""
+	}
+}
+
+func parseMiningInstances(raw json.RawMessage) []histMiningInst {
+	if len(raw) == 0 {
+		return nil
+	}
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 {
+		return nil
+	}
+	if trimmed[0] == '[' {
+		var list []histMiningInst
+		if err := json.Unmarshal(trimmed, &list); err == nil {
+			return list
+		}
+		return nil
+	}
+	if trimmed[0] == '{' {
+		var obj struct {
+			Instances []histMiningInst `json:"instances"`
+		}
+		if err := json.Unmarshal(trimmed, &obj); err == nil {
+			return obj.Instances
+		}
+	}
+	return nil
 }
 
 func machineHasGPUs(hwRaw json.RawMessage) bool {
@@ -868,6 +925,7 @@ func machineHasGPUs(hwRaw json.RawMessage) bool {
 }
 
 func (s *server) computeFleetHistory(ctx context.Context, farmID, reqCoin string, hours, limit int, now time.Time) (fleetHistoryBody, error) {
+	reqCoin = strings.ToUpper(strings.TrimSpace(reqCoin))
 	body := fleetHistoryBody{
 		Hours:  hours,
 		Coins:  []fleetHistoryCoin{},
@@ -898,29 +956,46 @@ func (s *server) computeFleetHistory(ctx context.Context, farmID, reqCoin string
 		isGPU bool
 	}
 	coinMap := make(map[string]*coinAgg)
+	instCoinByMachine := make(map[string]map[string]string)
+	algoCoinMap := make(map[string]string)
+
 	for _, m := range filtered {
 		isGPU := machineHasGPUs(m.Status.Hardware)
-		if !m.Status.Online || len(m.Status.Mining) == 0 {
+		if len(m.Status.Mining) == 0 {
 			continue
 		}
-		var insts []histMiningInst
-		if err := json.Unmarshal(m.Status.Mining, &insts); err != nil {
-			continue
-		}
+		insts := parseMiningInstances(m.Status.Mining)
 		for _, it := range insts {
-			if it.Stats == nil || it.Stats.HashrateHS == nil || *it.Stats.HashrateHS <= 0 {
-				continue
+			algo := strings.TrimSpace(it.ConfiguredAlgo)
+			if it.Stats != nil && strings.TrimSpace(it.Stats.Algorithm) != "" {
+				algo = strings.TrimSpace(it.Stats.Algorithm)
 			}
-			coin := strings.ToUpper(strings.TrimSpace(it.Stats.Coin))
+			coin := ""
+			if it.Stats != nil {
+				coin = strings.ToUpper(strings.TrimSpace(it.Stats.Coin))
+			}
 			if coin == "" {
 				coin = strings.ToUpper(strings.TrimSpace(it.ConfiguredCoin))
 			}
 			if coin == "" {
-				coin = "UNKNOWN"
+				coin = inferCoinFromAlgo(algo)
 			}
-			algo := strings.TrimSpace(it.Stats.Algorithm)
-			if algo == "" {
-				algo = strings.TrimSpace(it.ConfiguredAlgo)
+			if coin != "" {
+				if it.Instance != "" {
+					if instCoinByMachine[m.ID] == nil {
+						instCoinByMachine[m.ID] = make(map[string]string)
+					}
+					instCoinByMachine[m.ID][it.Instance] = coin
+				}
+				if algo != "" {
+					algoCoinMap[strings.ToLower(algo)] = coin
+				}
+			}
+			if !m.Status.Online || it.Stats == nil || it.Stats.HashrateHS == nil || *it.Stats.HashrateHS <= 0 {
+				continue
+			}
+			if coin == "" {
+				coin = "UNKNOWN"
 			}
 			agg, ok := coinMap[coin]
 			if !ok {
@@ -983,6 +1058,11 @@ func (s *server) computeFleetHistory(ctx context.Context, farmID, reqCoin string
 		bucketSec = 7200
 	}
 
+	queryLimit := limit
+	if queryLimit < 180 {
+		queryLimit = 180
+	}
+
 	from := now.Add(-time.Duration(hours) * time.Hour)
 	type bucketAgg struct {
 		machineHS map[string]float64
@@ -991,21 +1071,23 @@ func (s *server) computeFleetHistory(ctx context.Context, farmID, reqCoin string
 
 	if s.telemetry != nil && len(filtered) > 0 {
 		for _, m := range filtered {
-			samples, err := s.telemetry.ListHistory(ctx, m.ID, "mining", from, now, limit)
+			samples, err := s.telemetry.ListHistory(ctx, m.ID, "mining", from, now, queryLimit)
 			if err != nil {
 				continue
 			}
+			mInstCoins := instCoinByMachine[m.ID]
 			for _, raw := range samples {
 				var wrap struct {
-					ObservedAt time.Time        `json:"observed_at"`
-					Data       []histMiningInst `json:"data"`
+					ObservedAt time.Time       `json:"observed_at"`
+					Data       json.RawMessage `json:"data"`
 				}
 				if err := json.Unmarshal(raw, &wrap); err != nil || wrap.ObservedAt.IsZero() {
 					continue
 				}
+				insts := parseMiningInstances(wrap.Data)
 				var hs float64
 				matched := false
-				for _, it := range wrap.Data {
+				for _, it := range insts {
 					if it.Stats == nil || it.Stats.HashrateHS == nil {
 						continue
 					}
@@ -1013,11 +1095,24 @@ func (s *server) computeFleetHistory(ctx context.Context, farmID, reqCoin string
 					if c == "" {
 						c = strings.ToUpper(strings.TrimSpace(it.ConfiguredCoin))
 					}
-					if targetCoin == "" {
-						if c != "" {
-							targetCoin = c
-							body.Coin = c
-							body.Algorithm = strings.TrimSpace(it.Stats.Algorithm)
+					if c == "" && mInstCoins != nil {
+						c = mInstCoins[it.Instance]
+					}
+					algo := strings.TrimSpace(it.Stats.Algorithm)
+					if c == "" && algo != "" {
+						c = algoCoinMap[strings.ToLower(algo)]
+					}
+					if c == "" && algo != "" {
+						c = inferCoinFromAlgo(algo)
+					}
+					if c == "" && len(coins) == 1 {
+						c = targetCoin
+					}
+					if targetCoin == "" && c != "" {
+						targetCoin = c
+						body.Coin = c
+						if algo != "" {
+							body.Algorithm = algo
 						}
 					}
 					if c == targetCoin {
@@ -1045,17 +1140,39 @@ func (s *server) computeFleetHistory(ctx context.Context, farmID, reqCoin string
 	}
 	sort.Slice(keys, func(i, j int) bool { return keys[i] < keys[j] })
 
+	carryWindow := bucketSec * 2
+	if carryWindow < 300 {
+		carryWindow = 300
+	}
+	type lastSample struct {
+		bucket int64
+		hs     float64
+	}
+	lastSeen := make(map[string]lastSample)
+
 	pts := make([]fleetHistoryPoint, 0, len(keys)+1)
 	for _, k := range keys {
 		ba := buckets[k]
 		var sum float64
-		for _, v := range ba.machineHS {
+		rigs := 0
+		for mid, v := range ba.machineHS {
 			sum += v
+			rigs++
+			lastSeen[mid] = lastSample{bucket: k, hs: v}
+		}
+		for mid, ls := range lastSeen {
+			if _, present := ba.machineHS[mid]; present {
+				continue
+			}
+			if k-ls.bucket <= carryWindow {
+				sum += ls.hs
+				rigs++
+			}
 		}
 		pts = append(pts, fleetHistoryPoint{
 			At:   time.Unix(k, 0).UTC(),
 			HS:   sum,
-			Rigs: len(ba.machineHS),
+			Rigs: rigs,
 		})
 	}
 	// Append current live aggregate as latest point when available.
@@ -1080,6 +1197,18 @@ func (s *server) computeFleetHistory(ctx context.Context, farmID, reqCoin string
 				Rigs: rigs,
 			}
 		}
+	}
+
+	// Trim up to 2 incomplete leading warm-up buckets at the window boundary
+	// (e.g. before every online rig reported its first sample into the window).
+	maxRigs := 0
+	for _, p := range pts {
+		if p.Rigs > maxRigs {
+			maxRigs = p.Rigs
+		}
+	}
+	for trimmed := 0; trimmed < 2 && len(pts) > 2 && maxRigs >= 2 && pts[0].Rigs < maxRigs; trimmed++ {
+		pts = pts[1:]
 	}
 
 	if len(pts) > limit {

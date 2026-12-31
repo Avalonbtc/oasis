@@ -648,3 +648,172 @@ String formatDayLabel(String iso) {
   if (days == 1) return '昨天';
   return '${dt.year}-${dt.month.toString().padLeft(2, '0')}-${dt.day.toString().padLeft(2, '0')}';
 }
+
+const Map<String, String> kBundledCoinAssets = {
+  'ADA': 'assets/coins/ada.svg',
+  'ALEO': 'assets/coins/aleo.png',
+  'ALPH': 'assets/coins/alph.png',
+  'AVAX': 'assets/coins/avax.svg',
+  'BCH': 'assets/coins/bch.svg',
+  'BNB': 'assets/coins/bnb.svg',
+  'BNT': 'assets/coins/bnt.png',
+  'BTC': 'assets/coins/btc.svg',
+  'CFX': 'assets/coins/cfx.png',
+  'DASH': 'assets/coins/dash.svg',
+  'DNX': 'assets/coins/dnx.png',
+  'DOGE': 'assets/coins/doge.svg',
+  'DOT': 'assets/coins/dot.svg',
+  'ERG': 'assets/coins/erg.png',
+  'ETC': 'assets/coins/etc.svg',
+  'ETH': 'assets/coins/eth.svg',
+  'ETHW': 'assets/coins/eth.svg',
+  'FLUX': 'assets/coins/flux.png',
+  'KAS': 'assets/coins/kas.png',
+  'LTC': 'assets/coins/ltc.svg',
+  'MATIC': 'assets/coins/matic.svg',
+  'QUBIC': 'assets/coins/qubic.png',
+  'RVN': 'assets/coins/rvn.svg',
+  'SAL': 'assets/coins/sal.png',
+  'SOL': 'assets/coins/sol.svg',
+  'TRX': 'assets/coins/trx.svg',
+  'USDC': 'assets/coins/usdc.svg',
+  'USDT': 'assets/coins/usdt.svg',
+  'XEL': 'assets/coins/xel.png',
+  'XMR': 'assets/coins/xmr.svg',
+  'XRP': 'assets/coins/xrp.svg',
+  'ZEC': 'assets/coins/zec.svg',
+  'ZEPH': 'assets/coins/zeph.png',
+};
+
+const Map<String, Color> _kCoinBrandColors = {
+  'XMR': Color(0xFFFF6600),
+  'QUBIC': Color(0xFF0891B2),
+  'BNT': Color(0xFF65A30D),
+  'BTC': Color(0xFFF7931A),
+  'ETH': Color(0xFF627EEA),
+  'ETHW': Color(0xFF627EEA),
+  'ETC': Color(0xFF3AB83A),
+  'KAS': Color(0xFF70C7BA),
+  'ZEPH': Color(0xFF2563EB),
+  'RVN': Color(0xFF384182),
+  'ERG': Color(0xFFFF5E18),
+  'FLUX': Color(0xFF2B61D1),
+  'ALPH': Color(0xFFFF5B5B),
+  'DNX': Color(0xFF0EA5E9),
+  'ALEO': Color(0xFF111827),
+  'ZEC': Color(0xFFF4B728),
+  'LTC': Color(0xFF345D9D),
+  'DOGE': Color(0xFFC2A633),
+  'USDT': Color(0xFF26A17B),
+  'USDC': Color(0xFF2775CA),
+};
+
+const List<Color> _kCoinFallbackPalette = [
+  Color(0xFF2563EB),
+  Color(0xFF0891B2),
+  Color(0xFF059669),
+  Color(0xFFD97706),
+  Color(0xFFDC2626),
+  Color(0xFF7C3AED),
+  Color(0xFFDB2777),
+  Color(0xFF4F46E5),
+];
+
+String _normalizeCoinSymbol(String symbol) =>
+    symbol.trim().toUpperCase().replaceAll(RegExp(r'[^A-Z0-9]'), '');
+
+/// Returns the bundled Flutter asset path for a known coin symbol, or `null`.
+String? coinIconAssetPath(String symbol) {
+  final sym = _normalizeCoinSymbol(symbol);
+  if (sym.isEmpty) return null;
+  return kBundledCoinAssets[sym];
+}
+
+Color _coinBrandColor(String symbol) {
+  final sym = _normalizeCoinSymbol(symbol);
+  if (sym.isEmpty) return const Color(0xFF475569);
+  final known = _kCoinBrandColors[sym];
+  if (known != null) return known;
+  var hash = 0;
+  for (var i = 0; i < sym.length; i++) {
+    hash = ((hash * 31) + sym.codeUnitAt(i)) & 0xFFFFFFFF;
+  }
+  return _kCoinFallbackPalette[hash % _kCoinFallbackPalette.length];
+}
+
+/// Renders authentic self-hosted token logos bundled in `assets/coins/`,
+/// falling back to a crisp deterministic monogram circle for custom symbols.
+class OasisCoinIcon extends StatelessWidget {
+  const OasisCoinIcon({
+    super.key,
+    required this.symbol,
+    this.size = 16,
+  });
+
+  final String symbol;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    final sym = _normalizeCoinSymbol(symbol);
+    final asset = coinIconAssetPath(sym);
+    if (asset != null) {
+      if (asset.endsWith('.svg')) {
+        return SizedBox.square(
+          dimension: size,
+          child: ClipOval(
+            child: SvgPicture.asset(
+              asset,
+              width: size,
+              height: size,
+              fit: BoxFit.contain,
+            ),
+          ),
+        );
+      }
+      return SizedBox.square(
+        dimension: size,
+        child: ClipOval(
+          child: Image.asset(
+            asset,
+            width: size,
+            height: size,
+            fit: BoxFit.cover,
+            errorBuilder: (_, __, ___) => _buildFallback(sym),
+          ),
+        ),
+      );
+    }
+    return _buildFallback(sym);
+  }
+
+  Widget _buildFallback(String sym) {
+    final label = sym.isEmpty
+        ? '?'
+        : (sym.length <= 3 ? sym : sym.substring(0, 3));
+    return Container(
+      width: size,
+      height: size,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: _coinBrandColor(sym),
+        shape: BoxShape.circle,
+      ),
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Padding(
+          padding: EdgeInsets.all(size * 0.14),
+          child: Text(
+            label,
+            style: TextStyle(
+              color: Colors.white,
+              fontWeight: FontWeight.w700,
+              fontSize: size * 0.42,
+              height: 1.0,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

@@ -18,6 +18,7 @@ import 'package:oasis_mobile/core/updater/app_updater.dart';
 import 'package:oasis_mobile/features/alerts/alerts_page.dart';
 import 'package:oasis_mobile/features/control/flights_page.dart';
 import 'package:oasis_mobile/features/fleet/fleet_model.dart';
+import 'package:oasis_mobile/features/fleet/machines_page.dart';
 import 'package:oasis_mobile/features/machine/machine_detail_page.dart';
 import 'package:oasis_mobile/features/settings/more_page.dart';
 import 'package:oasis_mobile/main.dart';
@@ -1542,6 +1543,81 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text(kPrivacyPolicyUrl), findsOneWidget);
       expect(find.byTooltip('复制链接'), findsOneWidget);
+    });
+
+    testWidgets('OasisCoinIcon uses bundled SVG for XMR and monogram fallback for PRL',
+        (tester) async {
+      expect(coinIconAssetPath('xmr'), 'assets/coins/xmr.svg');
+      expect(coinIconAssetPath('PRL'), isNull);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: OasisTheme.light(),
+          home: const Scaffold(
+            body: Row(
+              children: [
+                OasisCoinIcon(symbol: 'XMR', size: 20),
+                OasisCoinIcon(symbol: 'PRL', size: 20),
+              ],
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(OasisCoinIcon), findsNWidgets(2));
+      expect(find.text('PRL'), findsOneWidget);
+    });
+
+    testWidgets('MachinesPage displays coin icon and inferred XMR for rx/0 rig',
+        (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      const rig = MachineSummary(
+        id: 'rig-xmr-1',
+        name: '7702-01',
+        host: '10.168.2.120',
+        groupName: 'cpu',
+        online: true,
+        offlineReason: '',
+        sensorCount: 0,
+        mining: [
+          {
+            'instance': 'cpu-1',
+            'phase': 'running',
+            'process_alive': true,
+            'stats': {
+              'algorithm': 'rx/0',
+              'hashrate_hs': 66500.0,
+              'uptime_sec': 3600,
+              'connected': true,
+            },
+          },
+        ],
+        system: {'cpu_temp_c': 48.0, 'cpu_power_w': 307.0},
+        hardware: {'cpu': {'logical_cpus': 256}},
+      );
+
+      final derived = deriveMachine(rig, fixedNow);
+      expect(derived.coinRates.single.coin, 'XMR');
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            derivedFleetProvider.overrideWithValue([derived]),
+            isReadOnlyProvider.overrideWithValue(false),
+          ],
+          child: MaterialApp(
+            theme: OasisTheme.light(),
+            home: const MachinesPage(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(OasisCoinIcon), findsOneWidget);
+      expect(find.text('XMR'), findsOneWidget);
     });
   });
 }

@@ -728,20 +728,14 @@ class WalletsPage extends ConsumerWidget {
                   children: [
                     DecoratedBox(
                       decoration: BoxDecoration(
-                        color: c.accent.withValues(alpha: 0.14),
+                        color: c.surface2,
                         borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: c.divider),
                       ),
                       child: SizedBox.square(
                         dimension: 38,
                         child: Center(
-                          child: Text(
-                            w.coinSymbol,
-                            style: OasisTheme.monoStyle.copyWith(
-                              color: c.rate,
-                              fontWeight: FontWeight.w700,
-                              fontSize: 11,
-                            ),
-                          ),
+                          child: OasisCoinIcon(symbol: w.coinSymbol, size: 22),
                         ),
                       ),
                     ),

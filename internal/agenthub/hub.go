@@ -1551,9 +1551,17 @@ func compactMiningMetric(items []protocol.MinerInstanceMetrics) []compactMiningM
 			Pool:     it.Pool,
 		}
 		if it.Stats != nil {
+			coin := strings.TrimSpace(it.Stats.Coin)
+			if coin == "" {
+				coin = strings.TrimSpace(it.ConfiguredCoin)
+			}
+			algo := strings.TrimSpace(it.Stats.Algorithm)
+			if algo == "" {
+				algo = strings.TrimSpace(it.ConfiguredAlgo)
+			}
 			row.Stats = &compactMinerStatsSample{
-				Coin:       it.Stats.Coin,
-				Algorithm:  it.Stats.Algorithm,
+				Coin:       coin,
+				Algorithm:  algo,
 				HashrateHS: roundPtr(it.Stats.HashrateHS, 100),
 				Accepted:   it.Stats.Accepted,
 				Rejected:   it.Stats.Rejected,

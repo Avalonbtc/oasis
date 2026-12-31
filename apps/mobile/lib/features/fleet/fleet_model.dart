@@ -272,6 +272,22 @@ class FarmSummary {
 double? _asDouble(dynamic v) => (v is num && v.isFinite) ? v.toDouble() : null;
 int? _asInt(dynamic v) => (v is num && v.isFinite) ? v.toInt() : null;
 
+String inferCoinFromAlgorithm(String algo) {
+  final a = algo.trim().toLowerCase();
+  if (a == 'rx/0' || a.startsWith('randomx')) return 'XMR';
+  if (a.contains('pyrinhash')) return 'PRL';
+  if (a.contains('kawpow')) return 'RVN';
+  if (a.contains('kheavyhash')) return 'KAS';
+  if (a.contains('autolykos2')) return 'ERG';
+  if (a.contains('etchash')) return 'ETC';
+  if (a.contains('ethash')) return 'ETH';
+  if (a.contains('octopus')) return 'CFX';
+  if (a.contains('nexapow')) return 'NEXA';
+  if (a.contains('karlsenhash')) return 'KLS';
+  if (a.contains('sha512256d')) return 'RXD';
+  return '';
+}
+
 DerivedMachine deriveMachine(MachineSummary m, DateTime nowUtc) {
   final policyLimit = _asDouble(m.policy?['gpu_temp_limit_c']) ?? 85.0;
   final offlineSec = (!m.online && m.offlineSince != null)
@@ -334,13 +350,17 @@ DerivedMachine deriveMachine(MachineSummary m, DateTime nowUtc) {
     if (hs != null) {
       totalHS += hs;
       hasHS = true;
-      final coin = ((stats?['coin'] as String?) ??
-              (rawInst['configured_coin'] as String?) ??
-              '')
-          .toUpperCase();
       final algo = (stats?['algorithm'] as String?) ??
           (rawInst['configured_algo'] as String?) ??
           '';
+      var coin = ((stats?['coin'] as String?) ??
+              (rawInst['configured_coin'] as String?) ??
+              '')
+          .trim()
+          .toUpperCase();
+      if (coin.isEmpty && algo.isNotEmpty) {
+        coin = inferCoinFromAlgorithm(algo);
+      }
       coinRates.add(CoinRate(coin: coin.isEmpty ? '?' : coin, algorithm: algo, hs: hs));
     }
 

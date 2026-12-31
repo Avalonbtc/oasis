@@ -326,12 +326,21 @@ class _MachineTile extends StatelessWidget {
     final gpuSummary = r.gpus.isNotEmpty
         ? '${r.gpus.length}×${r.gpus.first.model.replaceFirst('NVIDIA GeForce ', '')}'
         : (r.logicalCpus != null ? '${r.logicalCpus}T CPU' : '');
+    final activeCoins = <String>[];
+    if (r.online) {
+      for (final cr in r.coinRates) {
+        final sym = cr.coin.trim().toUpperCase();
+        if (sym.isNotEmpty && sym != '?' && !activeCoins.contains(sym)) {
+          activeCoins.add(sym);
+        }
+      }
+    }
     final sub = !r.online
         ? (r.offlineDurationSec != null
             ? '离线 ${formatDuration(r.offlineDurationSec)}'
             : '离线')
         : r.runningInstances > 0
-            ? '${r.coinRates.isNotEmpty ? r.coinRates.first.coin : r.minersSummary} · 运行 ${formatDuration(r.minerUptimeSec)}'
+            ? '${activeCoins.isNotEmpty ? activeCoins.join('/') : r.minersSummary} · 运行 ${formatDuration(r.minerUptimeSec)}'
             : (gpuSummary.isNotEmpty ? gpuSummary : '未运行矿工');
     final rateText = !r.online
         ? '—'
@@ -404,12 +413,53 @@ class _MachineTile extends StatelessWidget {
                         ],
                       ),
                       const SizedBox(height: 3),
-                      Text(
-                        '$ip · $sub',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(fontSize: 12, color: c.muted),
-                      ),
+                      if (r.online && activeCoins.isNotEmpty)
+                        Row(
+                          children: [
+                            Flexible(
+                              child: Text(
+                                ip,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(fontSize: 12, color: c.muted),
+                              ),
+                            ),
+                            Text(
+                              ' · ',
+                              style: TextStyle(fontSize: 12, color: c.muted),
+                            ),
+                            for (int i = 0; i < activeCoins.length && i < 2; i++) ...[
+                              if (i > 0) const SizedBox(width: 4),
+                              OasisCoinIcon(symbol: activeCoins[i], size: 14),
+                              const SizedBox(width: 3),
+                              Text(
+                                activeCoins[i],
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w500,
+                                  color: c.text2,
+                                ),
+                              ),
+                            ],
+                            if (r.runningInstances > 0)
+                              Flexible(
+                                child: Text(
+                                  ' · 运行 ${formatDuration(r.minerUptimeSec)}',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style:
+                                      TextStyle(fontSize: 12, color: c.muted),
+                                ),
+                              ),
+                          ],
+                        )
+                      else
+                        Text(
+                          '$ip · $sub',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 12, color: c.muted),
+                        ),
                     ],
                   ),
                 ),
