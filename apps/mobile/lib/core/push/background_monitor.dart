@@ -16,7 +16,9 @@ import 'push_service.dart';
 /// real lock-screen notifications even without Firebase Cloud Messaging.
 abstract final class OasisBackgroundMonitor {
   static const _enabledKey = 'oasis.monitor.enabled';
+  static const _userSetKey = 'oasis.monitor.user_set';
   static const _seenIdsKey = 'oasis.monitor.seen_ids';
+  static const _maxSeenIds = 100;
   static const interval = Duration(seconds: 20);
 
   static bool get supported => !kIsWeb && Platform.isAndroid;
@@ -55,11 +57,57 @@ abstract final class OasisBackgroundMonitor {
   static Future<void> setEnabled(bool value) async {
     if (!supported) return;
     await FlutterForegroundTask.saveData(key: _enabledKey, value: value);
+    await FlutterForegroundTask.saveData(key: _userSetKey, value: true);
     if (value) {
       await start();
     } else {
       await stop();
     }
+  }
+
+  /// Automatically disables background polling when FCM cloud push is active
+  /// (unless the user explicitly toggled it manually, e.g. as a no-GMS fallback).
+  static Future<void> syncWithCloudPush({required bool fcmActive}) async {
+    if (!supported) return;
+    try {
+      final userSet =
+          await FlutterForegroundTask.getData<bool>(key: _userSetKey) ?? false;
+      if (userSet) {
+        if (await enabled) {
+          await start();
+        } else {
+          await stop();
+        }
+        return;
+      }
+      await FlutterForegroundTask.saveData(key: _enabledKey, value: !fcmActive);
+      if (fcmActive) {
+        await stop();
+      } else {
+        await start();
+      }
+    } catch (_) {}
+  }
+
+  /// Records a seen delivery ID shared across UI, FCM background, and monitor isolates.
+  static Future<void> recordSeen(String? dedupId) async {
+    if (!supported || dedupId == null || dedupId.isEmpty) return;
+    try {
+      final raw = await FlutterForegroundTask.getData<String>(key: _seenIdsKey);
+      final list = <String>[
+        if (raw != null && raw.isNotEmpty)
+          ...raw.split(',').where((s) => s.isNotEmpty),
+      ];
+      if (list.contains(dedupId)) return;
+      list.add(dedupId);
+      if (list.length > _maxSeenIds) {
+        list.removeRange(0, list.length - _maxSeenIds);
+      }
+      await FlutterForegroundTask.saveData(
+        key: _seenIdsKey,
+        value: list.join(','),
+      );
+    } catch (_) {}
   }
 
   static Future<bool> isIgnoringBatteryOptimizations() async {
@@ -222,11 +270,7 @@ class _OasisAlertMonitorTask extends TaskHandler {
         deliveries = await api.getAlertDeliveries(limit: 20);
       } on DioException catch (e) {
         if (e.response?.statusCode == 401 && refresh.isNotEmpty) {
-          final lockFile = File('${Directory.systemTemp.path}/oasis_token_refresh.lock');
-          RandomAccessFile? raf;
-          try {
-            raf = await lockFile.open(mode: FileMode.append);
-            await raf.lock(FileLock.blockingExclusive);
+          await withCrossIsolateRefreshLock(() async {
             // Re-read store inside cross-isolate lock: main UI isolate may have rotated tokens already.
             final latestServers = await _store.loadServers();
             final latest = latestServers.firstWhere(
@@ -249,12 +293,7 @@ class _OasisAlertMonitorTask extends TaskHandler {
                   .toList();
               await _store.saveServers(updated);
             }
-          } finally {
-            try {
-              await raf?.unlock();
-              await raf?.close();
-            } catch (_) {}
-          }
+          });
           dio.options.headers['Authorization'] = 'Bearer $access';
           deliveries = await api.getAlertDeliveries(limit: 20);
         } else {
@@ -262,10 +301,23 @@ class _OasisAlertMonitorTask extends TaskHandler {
         }
       }
 
+      final savedSeen = await FlutterForegroundTask.getData<String>(
+        key: OasisBackgroundMonitor._seenIdsKey,
+      );
+      if (savedSeen != null && savedSeen.isNotEmpty) {
+        for (final id in savedSeen.split(',')) {
+          if (id.isNotEmpty && !_seen.contains(id)) {
+            _seen.add(id);
+          }
+        }
+      }
+
       final onFg = await FlutterForegroundTask.isAppOnForeground;
       final unseen = <AlertDeliveryModel>[];
+      final batchKeys = <String>{};
       for (final d in deliveries) {
-        if (d.id.isNotEmpty && !_seen.contains(d.id)) {
+        final key = d.dedupId;
+        if (key.isNotEmpty && !_seen.contains(key) && batchKeys.add(key)) {
           unseen.add(d);
         }
       }
@@ -274,8 +326,10 @@ class _OasisAlertMonitorTask extends TaskHandler {
         await _ensureLocal();
         for (final d in unseen.take(3)) {
           final isRecovery = d.eventKind == 'recovered';
+          final key = d.dedupId;
+          final notifId = key.isNotEmpty ? 0 : (d.id.hashCode & 0x7fffffff);
           await _local.show(
-            d.id.hashCode & 0x7fffffff,
+            notifId,
             d.title,
             d.body,
             NotificationDetails(
@@ -296,6 +350,8 @@ class _OasisAlertMonitorTask extends TaskHandler {
                 priority:
                     isRecovery ? Priority.defaultPriority : Priority.high,
                 category: AndroidNotificationCategory.status,
+                tag: key.isNotEmpty ? key : null,
+                onlyAlertOnce: true,
                 styleInformation: BigTextStyleInformation(d.body),
               ),
             ),
@@ -305,12 +361,13 @@ class _OasisAlertMonitorTask extends TaskHandler {
       }
 
       for (final d in deliveries.reversed) {
-        if (d.id.isNotEmpty && !_seen.contains(d.id)) {
-          _seen.add(d.id);
+        final key = d.dedupId;
+        if (key.isNotEmpty && !_seen.contains(key)) {
+          _seen.add(key);
         }
       }
-      if (_seen.length > 80) {
-        _seen.removeRange(0, _seen.length - 80);
+      if (_seen.length > OasisBackgroundMonitor._maxSeenIds) {
+        _seen.removeRange(0, _seen.length - OasisBackgroundMonitor._maxSeenIds);
       }
       _primed = true;
       await FlutterForegroundTask.saveData(

@@ -390,6 +390,10 @@ func (s *server) registerTelemetryRoutes(api huma.API) {
 			}
 			if farms == nil {
 				farms = []fleet.FarmView{}
+			} else if ac.Principal.Role.IsReadOnly() {
+				for i := range farms {
+					farms[i].FarmHash = ""
+				}
 			}
 			out.Body.Farms = farms
 

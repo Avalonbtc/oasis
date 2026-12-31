@@ -868,7 +868,7 @@ class _BackgroundMonitorTileState extends State<_BackgroundMonitorTile> {
           ),
           title: const Text('后台常驻监控'),
           subtitle: Text(
-            '无需 Firebase：App 切后台或划掉时每 20 秒检查新告警并弹系统通知',
+            'FCM 云推送可用时自动关闭以避免重复通知；无谷歌网络时可手动开启每 20 秒轮询备用',
             style: TextStyle(fontSize: 12, color: c.muted, height: 1.4),
           ),
           value: on,

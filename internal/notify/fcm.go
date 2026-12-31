@@ -243,6 +243,16 @@ func (s *FCMSender) Send(ctx context.Context, target PushTarget, msg PushMessage
 		notifColor = "#FFAD5C"
 	}
 
+	androidNotif := map[string]any{
+		"channel_id": channelID,
+		"icon":       "ic_stat_oasis",
+		"color":      notifColor,
+		"sound":      "default",
+	}
+	if msg.Data.DeliveryID != "" {
+		androidNotif["tag"] = msg.Data.DeliveryID
+	}
+
 	payload := map[string]any{
 		"message": map[string]any{
 			"token": target.PushToken,
@@ -251,13 +261,8 @@ func (s *FCMSender) Send(ctx context.Context, target PushTarget, msg PushMessage
 				"body":  msg.Body,
 			},
 			"android": map[string]any{
-				"priority": priority,
-				"notification": map[string]any{
-					"channel_id": channelID,
-					"icon":       "ic_stat_oasis",
-					"color":      notifColor,
-					"sound":      "default",
-				},
+				"priority":     priority,
+				"notification": androidNotif,
 			},
 			"data": dataMap,
 		},

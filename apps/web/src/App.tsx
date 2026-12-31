@@ -7,7 +7,7 @@ import {
   Thermometer,
   Timer,
 } from 'lucide-react';
-import { api, calibrateServerClock, setCSRFToken } from './api/client';
+import { api, calibrateServerClock, getServerOffsetMs, setCSRFToken } from './api/client';
 import type { components } from './api/schema.d.ts';
 import { useOasisStream } from './hooks/useOasisStream';
 import { LoginPage } from './features/auth/LoginPage';
@@ -290,25 +290,10 @@ export function App() {
     };
   }, [qc]);
 
-  // Keep boot cache telemetry fresh and merge live status into any cached machine detail entry.
+  // Keep boot cache telemetry fresh without overwriting detail query metadata (version/policy/oc/autofan).
   useEffect(() => {
     if (!username || !machinesData) return;
     const list = machinesData.machines ?? [];
-    for (const m of list) {
-      const existing = qc.getQueryData<MachineView>(['machines', m.id]);
-      if (existing) {
-        const mergedStatus = {
-          ...(existing.status ?? {}),
-          ...(m.status ?? {}),
-          sensors: existing.status?.sensors ?? m.status?.sensors,
-        };
-        qc.setQueryData<MachineView>(['machines', m.id], {
-          ...existing,
-          ...m,
-          status: mergedStatus,
-        });
-      }
-    }
     const nowMs = Date.now();
     if (nowMs - lastBootCacheWriteRef.current >= 60_000) {
       lastBootCacheWriteRef.current = nowMs;
@@ -323,7 +308,7 @@ export function App() {
         savedAt: nowMs,
       });
     }
-  }, [username, farmsData, machinesData, qc]);
+  }, [username, farmsData, machinesData]);
 
   // Preload the most-used lazy route chunks during browser idle time.
   useEffect(() => {
@@ -366,7 +351,7 @@ export function App() {
   );
 
   const { maxTempC, problemCount } = useMemo(() => {
-    const now = Date.now();
+    const now = Date.now() + getServerOffsetMs();
     let problems = 0;
     let maxT: number | null = null;
     for (const raw of machines as unknown as MachineInput[]) {
@@ -562,35 +547,6 @@ export function App() {
             </div>
           </nav>
         </>
-      )}
-
-      {controllerDisconnected && (
-        <div
-          role="alert"
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: 12,
-            padding: '8px 16px',
-            background: 'rgba(240, 85, 95, 0.14)',
-            borderBottom: '1px solid rgba(240, 85, 95, 0.35)',
-            color: '#ffb4b9',
-            fontSize: 13,
-          }}
-        >
-          <span>与主控连接已断开，正在重连… 当前页面展示的可能是断线前的缓存状态</span>
-          <button
-            className="btn"
-            style={{ padding: '4px 10px', fontSize: 12, flexShrink: 0 }}
-            onClick={() => {
-              void qc.invalidateQueries({ queryKey: ['telemetry'] });
-              void qc.invalidateQueries({ queryKey: ['farms'] });
-            }}
-          >
-            立即重试
-          </button>
-        </div>
       )}
 
       {controllerDisconnected && (

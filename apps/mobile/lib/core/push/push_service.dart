@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:collection';
 import 'dart:io';
 
@@ -10,6 +11,7 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 
 import '../../api/generated/oasis_api.dart';
 import '../../widgets/oasis_push_banner.dart';
+import 'background_monitor.dart';
 
 /// Top-level FCM background handler (runs in a separate isolate when app is backgrounded/killed).
 /// Android displays the `notification` block natively on `oasis_alerts_critical` / `recovery`.
@@ -19,6 +21,11 @@ Future<void> oasisFirebaseBackgroundHandler(RemoteMessage message) async {
     if (Firebase.apps.isEmpty) {
       await Firebase.initializeApp();
     }
+  } catch (_) {}
+  try {
+    final dedupId =
+        (message.data['delivery_id'] as String?) ?? message.messageId;
+    await OasisBackgroundMonitor.recordSeen(dedupId);
   } catch (_) {}
 }
 
@@ -420,6 +427,9 @@ class PushService {
     if (_seenIds.length > _maxSeenIds) {
       _seenIds.remove(_seenIds.first);
     }
+    if (!kIsWeb && Platform.isAndroid) {
+      unawaited(OasisBackgroundMonitor.recordSeen(dedupId));
+    }
     return true;
   }
 
@@ -434,12 +444,13 @@ class PushService {
         return;
       }
     }
-    showLocalNotification(payload);
+    showLocalNotification(payload, dedupId: dedupId);
   }
 
   Future<void> showLocalNotification(
     OasisPushPayload payload, {
     int? id,
+    String? dedupId,
   }) async {
     if (!isMobile) return;
     if (!localReady) await initLocal();
@@ -454,7 +465,8 @@ class PushService {
             ? const Color(0xFFFFAD5C)
             : const Color(0xFFF0555F));
 
-    final notifId = id ?? (_nextFallbackId++ & 0x7fffffff);
+    final hasTag = dedupId != null && dedupId.isNotEmpty;
+    final notifId = id ?? (hasTag ? 0 : (_nextFallbackId++ & 0x7fffffff));
     try {
       await _local.show(
         notifId,
@@ -470,6 +482,8 @@ class PushService {
                 isRecovery ? Importance.defaultImportance : Importance.max,
             priority: isRecovery ? Priority.defaultPriority : Priority.high,
             category: AndroidNotificationCategory.status,
+            tag: hasTag ? dedupId : null,
+            onlyAlertOnce: true,
             styleInformation: BigTextStyleInformation(payload.body),
           ),
           iOS: DarwinNotificationDetails(

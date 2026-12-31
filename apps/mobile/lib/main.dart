@@ -151,8 +151,10 @@ class _OasisAppState extends ConsumerState<OasisApp> with WidgetsBindingObserver
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       await push.initLocal();
       await push.requestPermission();
-      await OasisBackgroundMonitor.start();
       await push.initCloudPush(api);
+      await OasisBackgroundMonitor.syncWithCloudPush(
+        fcmActive: push.cloudPushReady,
+      );
     });
   }
 

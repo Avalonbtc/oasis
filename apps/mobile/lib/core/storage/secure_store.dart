@@ -1,5 +1,43 @@
 import 'dart:convert';
+import 'dart:io';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+
+/// Process-local & cross-isolate mutex using atomic directory creation.
+/// Unlike POSIX `fcntl` file locks (which are per-process on Android),
+/// `mkdir` is strictly atomic across sibling Dart isolates in the same process.
+Future<T> withCrossIsolateRefreshLock<T>(Future<T> Function() action) async {
+  final lockDir =
+      Directory('${Directory.systemTemp.path}/oasis_token_refresh.lockdir');
+  final deadline = DateTime.now().add(const Duration(seconds: 15));
+  var acquired = false;
+  while (DateTime.now().isBefore(deadline)) {
+    try {
+      await lockDir.create(recursive: false);
+      acquired = true;
+      break;
+    } on FileSystemException {
+      try {
+        final stat = await lockDir.stat();
+        if (stat.type == FileSystemEntityType.directory &&
+            DateTime.now().difference(stat.modified) >
+                const Duration(seconds: 30)) {
+          await lockDir.delete(recursive: true);
+          continue;
+        }
+      } catch (_) {}
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    }
+  }
+  try {
+    return await action();
+  } finally {
+    if (acquired) {
+      try {
+        await lockDir.delete(recursive: true);
+      } catch (_) {}
+    }
+  }
+}
 
 class ServerProfile {
   final String id;

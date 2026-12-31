@@ -336,7 +336,32 @@ func (s *PGStore) InsertMetricsBatch(ctx context.Context, rows []MetricInsertRow
 	})
 }
 
+type rowsQuerier interface {
+	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
+}
+
 func (s *PGStore) ListOnlineMachines(ctx context.Context) ([]OnlineMachineRecord, error) {
+	// Narrow query skips TOASTed JSONB telemetry blobs fetched by ListMachinesWithStatus.
+	if rq, ok := s.tx.(rowsQuerier); ok {
+		rows, err := rq.Query(ctx, `
+			SELECT m.id, m.name, m.group_name, ms.last_heartbeat_at, ms.last_online_at
+			FROM machines m
+			JOIN machine_status ms ON ms.machine_id = m.id
+			WHERE ms.online = true`)
+		if err != nil {
+			return nil, err
+		}
+		defer rows.Close()
+		var out []OnlineMachineRecord
+		for rows.Next() {
+			var r OnlineMachineRecord
+			if err := rows.Scan(&r.ID, &r.Name, &r.GroupName, &r.LastHeartbeatAt, &r.LastOnlineAt); err != nil {
+				return nil, err
+			}
+			out = append(out, r)
+		}
+		return out, rows.Err()
+	}
 	rows, err := s.q.ListMachinesWithStatus(ctx)
 	if err != nil {
 		return nil, err

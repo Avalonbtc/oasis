@@ -385,6 +385,30 @@ func (r *TelemetryReader) ListHistory(ctx context.Context, machineID, kind strin
 		BucketHour:   from.UTC().Truncate(time.Hour),
 		BucketHour_2: to.UTC().Truncate(time.Hour),
 	}); berr == nil && len(bRows) > 0 {
+		// Record block coverage before downsampling so we don't fall back to legacy tables
+		// for hours already stored in metric_blocks.
+		for _, br := range bRows {
+			if earliestBlock.IsZero() || br.BucketHour.Before(earliestBlock) {
+				earliestBlock = br.BucketHour
+			}
+		}
+		// Downsample hourly blocks before gzip decompression when range spans more blocks than limit.
+		if len(bRows) > limit {
+			if limit == 1 {
+				bRows = bRows[len(bRows)-1:]
+			} else {
+				sampledBlocks := make([]db.ListMetricBlocksRangeRow, limit)
+				step := float64(len(bRows)-1) / float64(limit-1)
+				for i := 0; i < limit; i++ {
+					idx := int(float64(i)*step + 0.5)
+					if idx >= len(bRows) {
+						idx = len(bRows) - 1
+					}
+					sampledBlocks[i] = bRows[idx]
+				}
+				bRows = sampledBlocks
+			}
+		}
 		for _, br := range bRows {
 			decoded, derr := DecodeMetricBlock(br.BucketHour, br.Payload)
 			if derr != nil {
@@ -493,16 +517,20 @@ func (r *TelemetryReader) ListHistory(ctx context.Context, machineID, kind strin
 	sort.Slice(pts, func(i, j int) bool { return pts[i].at.Before(pts[j].at) })
 	// Downsample uniformly if exceeding requested limit while keeping first and last points.
 	if len(pts) > limit {
-		sampled := make([]histPoint, limit)
-		step := float64(len(pts)-1) / float64(limit-1)
-		for i := 0; i < limit; i++ {
-			idx := int(float64(i)*step + 0.5)
-			if idx >= len(pts) {
-				idx = len(pts) - 1
+		if limit == 1 {
+			pts = pts[len(pts)-1:]
+		} else {
+			sampled := make([]histPoint, limit)
+			step := float64(len(pts)-1) / float64(limit-1)
+			for i := 0; i < limit; i++ {
+				idx := int(float64(i)*step + 0.5)
+				if idx >= len(pts) {
+					idx = len(pts) - 1
+				}
+				sampled[i] = pts[idx]
 			}
-			sampled[i] = pts[idx]
+			pts = sampled
 		}
-		pts = sampled
 	}
 	out := make([]json.RawMessage, len(pts))
 	for i, p := range pts {

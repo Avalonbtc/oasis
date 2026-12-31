@@ -457,6 +457,11 @@ class AlertDeliveryModel {
     required this.createdAt,
   });
 
+  String get dedupId {
+    final raw = (payload['delivery_id'] as String?)?.trim() ?? '';
+    return raw.isNotEmpty ? raw : id;
+  }
+
   String get eventKind {
     final c = code.toLowerCase();
     if (c.contains('online') || c.contains('recover')) return 'recovered';

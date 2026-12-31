@@ -135,7 +135,7 @@ class TokenBucketLimiter {
   }
 
   allow(key: string, now: number): boolean {
-    if (now - this.lastGc >= 60_000 || this.buckets.size >= MAX_BUCKETS) {
+    if (now - this.lastGc >= 60_000) {
       for (const [k, b] of this.buckets) {
         if (now - b.lastSeen > BUCKET_TTL_MS) {
           this.buckets.delete(k);
@@ -356,6 +356,8 @@ export function createRelayHandler(opts: RelayHandlerOptions = {}) {
   const globalLimiter = new TokenBucketLimiter(opts.globalPerMin ?? 600, 120);
 
   let cachedApnsPem = '';
+  let cachedApnsKeyId = '';
+  let cachedApnsTeamId = '';
   let cachedApnsKey: CryptoKey | null = null;
   let cachedApnsJwt = '';
   let cachedApnsJwtAt = 0;
@@ -482,6 +484,8 @@ export function createRelayHandler(opts: RelayHandlerOptions = {}) {
       let sizeBytes = apk.size;
       let assetName = apk.name;
 
+      let directUrl = apk.browser_download_url;
+
       // Prefer oasis-android-manifest.json emitted by CI when present.
       const manifestAsset = assets.find((a) => a.name === 'oasis-android-manifest.json');
       if (manifestAsset && resolved.length === 0) {
@@ -505,7 +509,12 @@ export function createRelayHandler(opts: RelayHandlerOptions = {}) {
               sizeBytes = manifest.size_bytes;
             }
             if (typeof manifest.asset_name === 'string' && manifest.asset_name.trim()) {
-              assetName = manifest.asset_name.trim();
+              const targetAssetName = manifest.asset_name.trim();
+              assetName = targetAssetName;
+              const matched = assets.find((a) => a.name === targetAssetName);
+              if (matched) {
+                directUrl = matched.browser_download_url;
+              }
             }
           }
         } catch {
@@ -542,7 +551,7 @@ export function createRelayHandler(opts: RelayHandlerOptions = {}) {
         assetName,
         changelog: (rel.body ?? '').trim(),
         publishedAt: rel.published_at ?? '',
-        directUrl: apk.browser_download_url,
+        directUrl,
       });
     }
 
@@ -553,10 +562,18 @@ export function createRelayHandler(opts: RelayHandlerOptions = {}) {
   }
 
   async function getApnsJwt(env: Env, now: number): Promise<string> {
-    if (cachedApnsJwt && now - cachedApnsJwtAt < APNS_JWT_TTL_MS && cachedApnsPem === env.APNS_PRIVATE_KEY_PEM) {
+    const pem = env.APNS_PRIVATE_KEY_PEM!.trim();
+    const keyId = env.APNS_KEY_ID!.trim();
+    const teamId = env.APNS_TEAM_ID!.trim();
+    if (
+      cachedApnsJwt &&
+      now - cachedApnsJwtAt < APNS_JWT_TTL_MS &&
+      cachedApnsPem === pem &&
+      cachedApnsKeyId === keyId &&
+      cachedApnsTeamId === teamId
+    ) {
       return cachedApnsJwt;
     }
-    const pem = env.APNS_PRIVATE_KEY_PEM!.trim();
     if (!cachedApnsKey || cachedApnsPem !== pem) {
       cachedApnsKey = await crypto.subtle.importKey(
         'pkcs8',
@@ -567,8 +584,10 @@ export function createRelayHandler(opts: RelayHandlerOptions = {}) {
       );
       cachedApnsPem = pem;
     }
-    const header = base64UrlJson({ alg: 'ES256', kid: env.APNS_KEY_ID!.trim() });
-    const claims = base64UrlJson({ iss: env.APNS_TEAM_ID!.trim(), iat: Math.floor(now / 1000) });
+    cachedApnsKeyId = keyId;
+    cachedApnsTeamId = teamId;
+    const header = base64UrlJson({ alg: 'ES256', kid: keyId });
+    const claims = base64UrlJson({ iss: teamId, iat: Math.floor(now / 1000) });
     const signingInput = `${header}.${claims}`;
     const sig = await crypto.subtle.sign(
       { name: 'ECDSA', hash: 'SHA-256' },
@@ -616,7 +635,10 @@ export function createRelayHandler(opts: RelayHandlerOptions = {}) {
       body: JSON.stringify(bodyMap),
     });
 
-    if (resp.status === 200) return;
+    if (resp.status === 200) {
+      await resp.body?.cancel();
+      return;
+    }
 
     const errText = await resp.text().catch(() => '');
     let reason = '';
@@ -724,6 +746,15 @@ export function createRelayHandler(opts: RelayHandlerOptions = {}) {
     const endpoint =
       env.FCM_ENDPOINT?.trim() || `https://fcm.googleapis.com/v1/projects/${projectId}/messages:send`;
 
+    const androidNotif: Record<string, string> = {
+      channel_id: channelId,
+      color,
+      sound: 'default',
+    };
+    if (req.data.delivery_id) {
+      androidNotif.tag = req.data.delivery_id;
+    }
+
     const resp = await fetchFn(endpoint, {
       method: 'POST',
       headers: {
@@ -737,17 +768,16 @@ export function createRelayHandler(opts: RelayHandlerOptions = {}) {
           data: dataMap,
           android: {
             priority: req.priority || 'HIGH',
-            notification: {
-              channel_id: channelId,
-              color,
-              sound: 'default',
-            },
+            notification: androidNotif,
           },
         },
       }),
     });
 
-    if (resp.ok) return;
+    if (resp.ok) {
+      await resp.body?.cancel();
+      return;
+    }
     const errText = await resp.text().catch(() => '');
     const upper = errText.toUpperCase();
     if (

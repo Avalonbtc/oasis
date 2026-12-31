@@ -56,6 +56,12 @@ func Run(ctx context.Context, cfg Config, version string, logger *slog.Logger) e
 			_, _ = events.Emit(level, code, "", params)
 		},
 	)
+	if saved, ok := loadPersistedPolicySync(cfg.DataDir); ok {
+		watchdog.UpdatePolicy(saved.Policy)
+		if saved.Autofan != nil {
+			autofan.UpdatePolicy(*saved.Autofan)
+		}
+	}
 
 	if err := StartLocalSocket(ctx, cfg.RunDir, sup); err != nil {
 		logger.Warn("failed to start local unix socket", "err", err)

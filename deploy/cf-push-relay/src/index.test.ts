@@ -346,4 +346,37 @@ describe('oasis-push-relay Cloudflare Worker', () => {
     );
     expect(missRes.status).toBe(404);
   });
+
+  it('reuses cached APNs JWT even when PEM secret has trailing whitespace/newlines', async () => {
+    const baseEnv = await generateTestEnv();
+    const env = { ...baseEnv, APNS_PRIVATE_KEY_PEM: `${baseEnv.APNS_PRIVATE_KEY_PEM}\n  ` };
+    const authHeaders: string[] = [];
+    const fixedNow = Date.now();
+    const handler = createRelayHandler({
+      nowFn: () => fixedNow,
+      fetchFn: async (_input, init) => {
+        const hdrs = new Headers(init?.headers);
+        authHeaders.push(hdrs.get('authorization') ?? '');
+        return new Response('', { status: 200 });
+      },
+    });
+    for (let i = 0; i < 2; i++) {
+      const res = await handler.fetch(
+        new Request('https://relay.test/api/v1/push-relay/send', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': `10.0.0.${i + 1}` },
+          body: JSON.stringify({
+            platform: 'ios',
+            push_token: VALID_IOS_TOKEN,
+            title: 'Cache check',
+            body: `msg-${i}`,
+          }),
+        }),
+        env,
+      );
+      expect(res.status).toBe(200);
+    }
+    expect(authHeaders.length).toBe(2);
+    expect(authHeaders[0]).toBe(authHeaders[1]);
+  });
 });

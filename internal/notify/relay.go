@@ -447,9 +447,10 @@ func relayClientIP(r *http.Request, trustProxy bool) string {
 			return cf
 		}
 		if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
-			first := strings.TrimSpace(strings.Split(xff, ",")[0])
-			if first != "" {
-				return first
+			parts := strings.Split(xff, ",")
+			last := strings.TrimSpace(parts[len(parts)-1])
+			if last != "" {
+				return last
 			}
 		}
 	}
@@ -502,7 +503,7 @@ func (l *relayLimiter) allow(key string) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
-	if now.Sub(l.lastGC) >= time.Minute || len(l.buckets) >= relayMaxBuckets {
+	if now.Sub(l.lastGC) >= time.Minute {
 		for k, b := range l.buckets {
 			if now.Sub(b.lastSeen) > relayBucketTTL {
 				delete(l.buckets, k)

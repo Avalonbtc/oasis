@@ -1252,6 +1252,45 @@ void main() {
       expect(info.displayLabel, 'v2.0.1 (12)');
     });
   });
+
+  group('Android notification deduplication', () {
+    test('AlertDeliveryModel.dedupId shares payload delivery_id across devices', () {
+      const iosRow = AlertDeliveryModel(
+        id: 'row-ios-1',
+        code: 'machine.offline',
+        platform: 'ios',
+        status: 'sent',
+        machineCount: 1,
+        payload: {'delivery_id': 'shared-deliv-uuid', 'title': 'Offline'},
+        createdAt: '2026-12-31T07:00:00Z',
+      );
+      const androidRow = AlertDeliveryModel(
+        id: 'row-android-2',
+        code: 'machine.offline',
+        platform: 'android',
+        status: 'sent',
+        machineCount: 1,
+        payload: {'delivery_id': 'shared-deliv-uuid', 'title': 'Offline'},
+        createdAt: '2026-12-31T07:00:00Z',
+      );
+      const legacyRow = AlertDeliveryModel(
+        id: 'row-legacy-3',
+        code: 'machine.offline',
+        platform: 'stream',
+        status: 'sent',
+        machineCount: 1,
+        payload: {'title': 'Offline'},
+        createdAt: '2026-12-31T07:00:00Z',
+      );
+      expect(iosRow.dedupId, 'shared-deliv-uuid');
+      expect(androidRow.dedupId, 'shared-deliv-uuid');
+      expect(legacyRow.dedupId, 'row-legacy-3');
+
+      PushService.instance.resetForTest();
+      expect(PushService.instance.markSeen(iosRow.dedupId), isTrue);
+      expect(PushService.instance.markSeen(androidRow.dedupId), isFalse);
+    });
+  });
 }
 
 class _StatefulShellHost extends StatefulWidget {

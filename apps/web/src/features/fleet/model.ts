@@ -242,7 +242,14 @@ export function classifyTemp(tempC: number | null | undefined, limit = 85): Temp
   return 'ok';
 }
 
+const deriveCache = new WeakMap<MachineInput, { bucket: number; row: DerivedMachineRow }>();
+
 export function deriveMachineRow(m: MachineInput, nowMs: number): DerivedMachineRow {
+  const bucket = Math.floor(nowMs / 15_000);
+  const cached = deriveCache.get(m);
+  if (cached && cached.bucket === bucket) {
+    return cached.row;
+  }
   const st = m.status;
   const policyLimit = typeof m.policy?.gpu_temp_limit_c === 'number' ? m.policy.gpu_temp_limit_c : 85;
   const offlineSinceMs = !st.online && st.offline_since ? Date.parse(st.offline_since) : NaN;
@@ -476,7 +483,7 @@ export function deriveMachineRow(m: MachineInput, nowMs: number): DerivedMachine
       ? st.system.uptime_sec
       : null;
 
-  return {
+  const row: DerivedMachineRow = {
     id: m.id,
     farmId: m.farm_id || '',
     name: m.name,
@@ -513,6 +520,8 @@ export function deriveMachineRow(m: MachineInput, nowMs: number): DerivedMachine
     gpus,
     gpuTempLimit: policyLimit,
   };
+  deriveCache.set(m, { bucket, row });
+  return row;
 }
 
 export interface FarmSummaryStats {

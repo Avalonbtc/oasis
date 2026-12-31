@@ -560,6 +560,7 @@ export function MachineDetailPage({ machineId, onBack, onEditSheet }: MachineDet
     mutationFn: async () => {
       if (!data) throw new Error('machine not loaded');
       const policy: Record<string, unknown> = {
+        ...(data.policy && typeof data.policy === 'object' ? data.policy : {}),
         enabled: wdEnabled,
         warmup_sec: Number(wdWarmup) || 120,
         bad_timeout_sec: Number(wdBadTimeout) || 180,
@@ -573,6 +574,8 @@ export function MachineDetailPage({ machineId, onBack, onEditSheet }: MachineDet
       };
       if (wdMinHS.trim() && Number.isFinite(Number(wdMinHS))) {
         policy.min_hashrate_hs = Number(wdMinHS);
+      } else {
+        delete policy.min_hashrate_hs;
       }
       const res = await api.PUT('/api/v1/machines/{id}', {
         params: { path: { id: machineId } },
@@ -586,6 +589,7 @@ export function MachineDetailPage({ machineId, onBack, onEditSheet }: MachineDet
           group_name: data.group_name,
           tags: data.tags ?? [],
           is_controller: data.is_controller,
+          bmc_config: data.bmc_config ?? undefined,
           policy,
         },
       });
@@ -595,6 +599,7 @@ export function MachineDetailPage({ machineId, onBack, onEditSheet }: MachineDet
     onSuccess: () => {
       setFeedback({ kind: 'ok', text: '看门狗策略已保存' });
       void qc.invalidateQueries({ queryKey: ['machines', machineId] });
+      void qc.invalidateQueries({ queryKey: ['telemetry'] });
     },
     onError: (e: Error) => setFeedback({ kind: 'error', text: e.message }),
   });
@@ -616,6 +621,7 @@ export function MachineDetailPage({ machineId, onBack, onEditSheet }: MachineDet
       setOcModalOpen(false);
       setOcFocusGpu(undefined);
       void qc.invalidateQueries({ queryKey: ['machines', machineId] });
+      void qc.invalidateQueries({ queryKey: ['telemetry'] });
       void qc.invalidateQueries({ queryKey: ['jobs'] });
       setFeedback({
         kind: 'ok',
@@ -645,6 +651,7 @@ export function MachineDetailPage({ machineId, onBack, onEditSheet }: MachineDet
     },
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ['machines', machineId] });
+      void qc.invalidateQueries({ queryKey: ['telemetry'] });
       setFeedback({ kind: 'ok', text: 'AutoFan 温控策略已保存并尝试实时推送到 Agent' });
     },
     onError: (e: Error) => setFeedback({ kind: 'error', text: e.message }),
@@ -1166,7 +1173,7 @@ export function MachineDetailPage({ machineId, onBack, onEditSheet }: MachineDet
           {(recentUnread?.messages ?? []).map((m, i) => {
             const key = String(m.message_key ?? m.id ?? i);
             const lvl = String(m.level ?? 'info');
-            const ageText = typeof m.at === 'string' ? m.at.slice(11, 16) : '';
+            const ageText = typeof m.at === 'string' ? formatLocalTime(m.at) : '';
             return (
               <span key={key} className={`msg-chip ${lvl}`}>
                 <span>{String(m.message ?? m.code ?? 'event')}</span>

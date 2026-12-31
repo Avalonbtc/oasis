@@ -135,6 +135,14 @@ class AppUpdater {
   static const MethodChannel _channel =
       MethodChannel('ops.oasis.oasis_mobile/updater');
 
+  final Dio _dio = Dio(
+    BaseOptions(
+      connectTimeout: const Duration(seconds: 15),
+      receiveTimeout: const Duration(minutes: 5),
+      followRedirects: true,
+    ),
+  );
+
   bool get supported => !kIsWeb && Platform.isAndroid && kSelfUpdateEnabled;
 
   Future<AppVersionInfo> getLocalVersion() async {
@@ -181,13 +189,10 @@ class AppUpdater {
     }
 
     try {
-      final dio = Dio(
-        BaseOptions(
-          connectTimeout: const Duration(seconds: 10),
-          receiveTimeout: const Duration(seconds: 10),
-        ),
+      final resp = await _dio.get<Map<String, dynamic>>(
+        kAndroidUpdateCheckUrl,
+        options: Options(receiveTimeout: const Duration(seconds: 10)),
       );
-      final resp = await dio.get<Map<String, dynamic>>(kAndroidUpdateCheckUrl);
       await prefs.setInt(_kLastCheckKey, DateTime.now().millisecondsSinceEpoch);
 
       final data = resp.data;
@@ -297,25 +302,27 @@ class AppUpdater {
       throw StateError('更新信息缺少下载地址');
     }
 
-    final dio = Dio(
-      BaseOptions(
-        connectTimeout: const Duration(seconds: 15),
-        receiveTimeout: const Duration(minutes: 5),
-        followRedirects: true,
-      ),
-    );
-
     Object? lastErr;
     var downloaded = false;
+    final expectedHash = info.sha256.toLowerCase();
     for (final url in candidates) {
       try {
         if (await partFile.exists()) await partFile.delete();
-        await dio.download(
+        await _dio.download(
           url,
           partFile.path,
           cancelToken: cancelToken,
           onReceiveProgress: onProgress,
         );
+        if (expectedHash.isNotEmpty) {
+          final digest = await sha256.bind(partFile.openRead()).first;
+          final actual = digest.toString().toLowerCase();
+          if (actual != expectedHash) {
+            await partFile.delete();
+            lastErr = StateError('安装包 SHA-256 校验失败');
+            continue;
+          }
+        }
         downloaded = true;
         break;
       } on DioException catch (e) {
@@ -331,15 +338,6 @@ class AppUpdater {
     if (!downloaded) {
       if (await partFile.exists()) await partFile.delete();
       throw StateError('下载失败：$lastErr');
-    }
-
-    if (info.sha256.isNotEmpty) {
-      final digest = await sha256.bind(partFile.openRead()).first;
-      final actual = digest.toString().toLowerCase();
-      if (actual != info.sha256.toLowerCase()) {
-        await partFile.delete();
-        throw StateError('安装包 SHA-256 校验失败，已自动丢弃');
-      }
     }
 
     if (await finalFile.exists()) await finalFile.delete();

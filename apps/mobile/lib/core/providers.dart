@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
@@ -232,21 +231,7 @@ final dioProvider = Provider<Dio?>((ref) {
         ref.read(serverListProvider.notifier).clearTokens(serverId),
     reloadTokensFromStore: () =>
         ref.read(serverListProvider.notifier).reloadFromStore(),
-    withRefreshLock: <T>(Future<T> Function() action) async {
-      final lockFile =
-          File('${Directory.systemTemp.path}/oasis_token_refresh.lock');
-      RandomAccessFile? raf;
-      try {
-        raf = await lockFile.open(mode: FileMode.append);
-        await raf.lock(FileLock.blockingExclusive);
-        return await action();
-      } finally {
-        try {
-          await raf?.unlock();
-          await raf?.close();
-        } catch (_) {}
-      }
-    },
+    withRefreshLock: withCrossIsolateRefreshLock,
     httpClientAdapter: pinnedAdapter,
     refreshHttpClientAdapter: refreshPinnedAdapter,
     registerDispose: ref.onDispose,
@@ -320,23 +305,107 @@ class FleetNotifier extends AsyncNotifier<List<MachineSummary>> {
     ref.read(recentHashrateProvider.notifier).state = next;
   }
 
+  void _applyTelemetryDelta(dynamic rawData) {
+    final current = state.valueOrNull;
+    if (current == null || current.isEmpty) return;
+    final items = rawData is List
+        ? rawData
+        : (rawData is Map<String, dynamic> && rawData['machines'] is List
+            ? rawData['machines'] as List
+            : null);
+    if (items == null || items.isEmpty) return;
+
+    final byId = <String, Map<String, dynamic>>{};
+    for (final entry in items) {
+      if (entry is Map<String, dynamic>) {
+        final id = entry['id'] as String?;
+        if (id != null && id.isNotEmpty) byId[id] = entry;
+      }
+    }
+    if (byId.isEmpty) return;
+
+    var changed = false;
+    final next = <MachineSummary>[];
+    for (final m in current) {
+      final d = byId[m.id];
+      if (d == null) {
+        next.add(m);
+        continue;
+      }
+      // Guard against a late telemetry.delta flipping a freshly-offline rig back online.
+      if (!m.online && m.offlineSince != null) {
+        final hbRaw = d['last_heartbeat_at'] as String?;
+        final hb = hbRaw != null ? DateTime.tryParse(hbRaw) : null;
+        if (hb == null || !hb.isAfter(m.offlineSince!)) {
+          next.add(m);
+          continue;
+        }
+      }
+      changed = true;
+      next.add(MachineSummary(
+        id: m.id,
+        farmId: m.farmId,
+        name: m.name,
+        host: m.host,
+        groupName: m.groupName,
+        isController: m.isController,
+        hasBmcSecret: m.hasBmcSecret,
+        bmcConfig: m.bmcConfig,
+        policy: m.policy,
+        ocTemplateId: m.ocTemplateId,
+        ocProfile: m.ocProfile,
+        autofan: m.autofan,
+        online: true,
+        offlineSince: null,
+        lastOnlineAt: m.lastOnlineAt,
+        offlineReason: '',
+        agentVersion: m.agentVersion,
+        lastError: m.lastError,
+        sensorCount: m.sensorCount,
+        hardware: m.hardware,
+        system: d.containsKey('system')
+            ? (d['system'] as Map<String, dynamic>?)
+            : m.system,
+        mining: d.containsKey('mining')
+            ? (d['mining'] as List<dynamic>?)
+            : m.mining,
+        power: m.power,
+        sensors: m.sensors,
+        powerObservedAt: m.powerObservedAt,
+      ));
+    }
+    if (changed) {
+      _recordHashrate(next);
+      state = AsyncData(next);
+    }
+  }
+
   void _startSse(Dio dio) {
     _sseDebounce?.cancel();
     _sub?.cancel();
     _sse?.close();
     final sse = OasisSseClient(dio);
     _sse = sse;
+    var hadDisconnect = false;
     _sub = sse.connect(
       onConnectionState: (ok) {
         if (!_disposed && _sse == sse) {
           ref.read(sseConnectedProvider.notifier).state = ok;
+          if (!ok) {
+            hadDisconnect = true;
+          } else if (hadDisconnect) {
+            hadDisconnect = false;
+            unawaited(refresh());
+          }
         }
       },
     ).listen(
       (event) {
         if (_disposed || _sse != sse) return;
         final name = event['event'] as String?;
-        if (name == 'alert.push') {
+        if (name == 'telemetry.delta') {
+          _applyTelemetryDelta(event['data']);
+        } else if (name == 'alert.push') {
           final data = event['data'];
           if (data is Map<String, dynamic>) {
             PushService.instance.handleIncomingAlert(
@@ -346,7 +415,8 @@ class FleetNotifier extends AsyncNotifier<List<MachineSummary>> {
                 body: (data['body'] as String?) ?? '',
                 route: (data['route'] as String?) ?? '',
               ),
-              dedupId: data['id'] as String?,
+              dedupId: (data['delivery_id'] as String?) ??
+                  (data['id'] as String?),
             );
           }
           ref.invalidate(alertDeliveriesProvider);

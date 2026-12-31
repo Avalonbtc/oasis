@@ -53,7 +53,7 @@ class _MachineDetailPageState extends ConsumerState<MachineDetailPage>
   @override
   Widget build(BuildContext context) {
     final c = context.c;
-    final offset = ref.watch(serverClockOffsetProvider);
+    final offset = ref.read(serverClockOffsetProvider);
     final now = DateTime.now().toUtc().add(offset);
     final machineAsync = ref.watch(machineDetailProvider(widget.machineId));
     // Only subscribe to fleet-wide cache while the dedicated detail request hasn't resolved yet.
@@ -878,11 +878,30 @@ class _OverclockTabState extends ConsumerState<_OverclockTab>
   @override
   void initState() {
     super.initState();
-    for (final ctrl in [_coreCtrl, _memCtrl, _plCtrl, _fanCtrl]) {
+    for (final ctrl in [
+      _coreCtrl,
+      _memCtrl,
+      _plCtrl,
+      _fanCtrl,
+      _targetTempCtrl,
+      _minFanCtrl,
+      _maxFanCtrl,
+    ]) {
       ctrl.addListener(() {
         if (_initialized) _dirty = true;
       });
     }
+  }
+
+  List<int> _parseIntList(String raw) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) return const [];
+    final out = <int>[];
+    for (final part in trimmed.split(RegExp(r'[\s,]+'))) {
+      final v = int.tryParse(part);
+      if (v != null) out.add(v);
+    }
+    return out;
   }
 
   Future<void> _applyOc({String? templateId, Map<String, dynamic>? cfg}) async {
@@ -890,20 +909,54 @@ class _OverclockTabState extends ConsumerState<_OverclockTab>
     if (api == null) return;
     setState(() => _savingOc = true);
     try {
-      final core = int.tryParse(_coreCtrl.text.trim());
-      final mem = int.tryParse(_memCtrl.text.trim());
-      final pl = int.tryParse(_plCtrl.text.trim());
-      final fan = int.tryParse(_fanCtrl.text.trim());
-      final profile = cfg ??
-          {
-            'enabled': true,
-            'nvidia': {
-              if (core != null) 'core_offset_mhz': core,
-              if (mem != null) 'mem_offset_mhz': mem,
-              if (pl != null) 'power_limit_w': pl,
-              if (fan != null) 'fan_pct': fan,
-            },
-          };
+      Map<String, dynamic> profile;
+      if (cfg != null) {
+        profile = cfg;
+      } else {
+        final existing =
+            Map<String, dynamic>.from(widget.row.raw.ocProfile ?? const {});
+        final existingNv = existing['nvidia'] is Map<String, dynamic>
+            ? Map<String, dynamic>.from(
+                existing['nvidia'] as Map<String, dynamic>)
+            : <String, dynamic>{};
+        final existingPerGpu = existingNv['per_gpu'] is Map<String, dynamic>
+            ? Map<String, dynamic>.from(
+                existingNv['per_gpu'] as Map<String, dynamic>)
+            : <String, dynamic>{};
+
+        void applyField(String key, String raw) {
+          final vals = _parseIntList(raw);
+          if (vals.isEmpty) {
+            existingNv.remove(key);
+          } else if (vals.length == 1) {
+            existingNv[key] = vals.first;
+          } else {
+            existingNv.remove(key);
+            for (var i = 0; i < vals.length; i++) {
+              final gKey = '$i';
+              final gMap = existingPerGpu[gKey] is Map<String, dynamic>
+                  ? Map<String, dynamic>.from(
+                      existingPerGpu[gKey] as Map<String, dynamic>)
+                  : <String, dynamic>{};
+              gMap[key] = vals[i];
+              existingPerGpu[gKey] = gMap;
+            }
+          }
+        }
+
+        applyField('core_offset_mhz', _coreCtrl.text);
+        applyField('mem_offset_mhz', _memCtrl.text);
+        applyField('power_limit_w', _plCtrl.text);
+        applyField('fan_pct', _fanCtrl.text);
+        if (existingPerGpu.isNotEmpty) {
+          existingNv['per_gpu'] = existingPerGpu;
+        }
+        profile = {
+          ...existing,
+          'enabled': true,
+          'nvidia': existingNv,
+        };
+      }
       await api.updateMachineOC(
         widget.row.id,
         templateId: templateId,
@@ -927,12 +980,16 @@ class _OverclockTabState extends ConsumerState<_OverclockTab>
     if (api == null) return;
     setState(() => _savingAf = true);
     try {
+      final existing =
+          Map<String, dynamic>.from(widget.row.raw.autofan ?? const {});
       await api.updateMachineAutofan(widget.row.id, {
+        ...existing,
         'enabled': _afEnabled,
         'target_core_temp_c': int.tryParse(_targetTempCtrl.text.trim()) ?? 65,
         'min_fan_pct': int.tryParse(_minFanCtrl.text.trim()) ?? 30,
         'max_fan_pct': int.tryParse(_maxFanCtrl.text.trim()) ?? 95,
       });
+      _dirty = false;
       if (mounted) {
         showOasisSnack(context, 'AutoFan 温控设置已保存');
         ref.invalidate(machineDetailProvider(widget.row.id));
@@ -1052,7 +1109,10 @@ class _OverclockTabState extends ConsumerState<_OverclockTab>
                 subtitle: Text('按目标核心温度自动调整风扇转速',
                     style: TextStyle(fontSize: 12, color: c.muted)),
                 value: _afEnabled,
-                onChanged: (v) => setState(() => _afEnabled = v),
+                onChanged: (v) => setState(() {
+                  _afEnabled = v;
+                  _dirty = true;
+                }),
               ),
               const SizedBox(height: 8),
               Row(

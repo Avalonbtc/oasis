@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../api/generated/oasis_api.dart';
+import '../../core/cert_pinning/tofu_pinning.dart';
 import '../../core/providers.dart';
 import '../../core/storage/secure_store.dart';
 import '../../core/theme.dart';
@@ -52,6 +53,7 @@ class _ServersPageState extends ConsumerState<ServersPage> {
       _error = null;
     });
 
+    final pin = _pinCtrl.text.trim();
     Dio? dio;
     try {
       dio = Dio(BaseOptions(
@@ -60,6 +62,12 @@ class _ServersPageState extends ConsumerState<ServersPage> {
         receiveTimeout: const Duration(seconds: 15),
         headers: const {'Accept': 'application/json'},
       ));
+      if (pin.isNotEmpty) {
+        dio.httpClientAdapter = buildPinnedAdapter(
+          pinnedSha256: pin,
+          onConfirmUnknown: (_, __) async => false,
+        );
+      }
       final client = OasisApiClient(dio);
       final platform = Platform.isIOS ? 'ios' : 'android';
       final tokens = await client.deviceLogin(
@@ -69,7 +77,6 @@ class _ServersPageState extends ConsumerState<ServersPage> {
         platform: platform,
       );
 
-      final pin = _pinCtrl.text.trim();
       final profile = ServerProfile(
         id: baseUrl,
         name: _nameCtrl.text.trim().isEmpty ? baseUrl : _nameCtrl.text.trim(),

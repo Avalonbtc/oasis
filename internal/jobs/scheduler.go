@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -462,6 +463,7 @@ func (s *Scheduler) executeOne(target TargetRecord, leaseID uuid.UUID) {
 	}
 
 	// Periodic lease renewal while target executes; losing the lease cancels execution immediately.
+	var leaseLost atomic.Bool
 	renewDone := make(chan struct{})
 	go func() {
 		t := time.NewTicker(s.cfg.LeaseRenewInterval)
@@ -474,6 +476,7 @@ func (s *Scheduler) executeOne(target TargetRecord, leaseID uuid.UUID) {
 				ok, rErr := s.repo.RenewTargetLease(context.Background(), target.ID, leaseID, s.cfg.Now().Add(s.cfg.LeaseTTL))
 				if rErr == nil && !ok {
 					s.logger.Warn("lost job target lease; cancelling execution", "job_id", target.JobID, "target_id", target.ID)
+					leaseLost.Store(true)
 					execCancel()
 					return
 				}
@@ -491,6 +494,12 @@ func (s *Scheduler) executeOne(target TargetRecord, leaseID uuid.UUID) {
 	}
 	close(renewDone)
 
+	if leaseLost.Load() && outcome.Status == domain.TargetStatusCancelled {
+		outcome.Status = domain.TargetStatusReconciling
+		if outcome.Error == "" {
+			outcome.Error = "lease lost during execution"
+		}
+	}
 	if outcome.Status == "" {
 		outcome.Status = domain.TargetStatusUnknown
 	}

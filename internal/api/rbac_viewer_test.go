@@ -158,6 +158,21 @@ func TestViewerRoleReadOnlyEnforcement(t *testing.T) {
 		t.Fatalf("expected farm_hash masked for viewer, got %+v", farmsBody.Farms)
 	}
 
+	// Viewer GET /api/v1/bootstrap must also mask farm_hash.
+	bootRec := doReq(http.MethodGet, "/api/v1/bootstrap", tok, nil)
+	if bootRec.Code != http.StatusOK {
+		t.Fatalf("viewer GET /bootstrap status=%d body=%s", bootRec.Code, bootRec.Body.String())
+	}
+	var bootBody struct {
+		Farms []fleet.FarmView `json:"farms"`
+	}
+	if err := json.Unmarshal(bootRec.Body.Bytes(), &bootBody); err != nil {
+		t.Fatalf("unmarshal bootstrap: %v", err)
+	}
+	if len(bootBody.Farms) != 1 || bootBody.Farms[0].FarmHash != "" {
+		t.Fatalf("expected bootstrap farm_hash masked for viewer, got %+v", bootBody.Farms)
+	}
+
 	// Viewer CAN read machines.
 	if rec := doReq(http.MethodGet, "/api/v1/machines", tok, nil); rec.Code != http.StatusOK {
 		t.Fatalf("viewer GET /machines status=%d body=%s", rec.Code, rec.Body.String())
@@ -179,8 +194,8 @@ func TestViewerRoleReadOnlyEnforcement(t *testing.T) {
 		{http.MethodPost, "/api/v1/schedules", map[string]any{"name": "Evil"}},
 		{http.MethodPut, "/api/v1/alerts/rules", map[string]any{"enabled": false}},
 		{http.MethodPost, "/api/v1/alerts/test", map[string]any{}},
-		{http.MethodGet, "/api/v1/auth/tokens", nil},
-		{http.MethodPost, "/api/v1/auth/tokens", map[string]any{"name": "evil"}},
+		{http.MethodGet, "/api/v1/tokens", nil},
+		{http.MethodPost, "/api/v1/tokens", map[string]any{"name": "evil"}},
 		{http.MethodPost, "/mcp", map[string]any{}},
 		{http.MethodGet, "/api/v1/machines/" + machineID + "/terminal", nil},
 	}

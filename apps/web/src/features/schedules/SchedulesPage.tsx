@@ -272,7 +272,9 @@ export function SchedulesPage({ farmId }: SchedulesPageProps) {
                   <td className="mono muted">
                     {s.last_run_at ? (
                       <span title={s.last_error || ''}>
-                        {s.last_run_at.slice(0, 19).replace('T', ' ')} · {s.last_status || '—'}
+                        {Number.isNaN(Date.parse(s.last_run_at))
+                          ? s.last_run_at
+                          : new Date(s.last_run_at).toLocaleString('zh-CN', { hour12: false })} · {s.last_status || '—'}
                       </span>
                     ) : '从未执行'}
                   </td>

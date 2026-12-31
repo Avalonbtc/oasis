@@ -43,35 +43,26 @@ class OasisSseClient {
         onConnectionState?.call(true);
 
         String? currentEvent;
-        final lineBuffer = StringBuffer();
-        await for (final chunk in utf8.decoder.bind(stream)) {
+        final lines = utf8.decoder
+            .bind(stream)
+            .transform(const LineSplitter());
+        await for (final line in lines) {
           if (_closed) break;
-          lineBuffer.write(chunk);
-          var buffered = lineBuffer.toString();
-          var nlIdx = buffered.indexOf('\n');
-          while (nlIdx >= 0) {
-            final line = buffered.substring(0, nlIdx).replaceAll('\r', '');
-            buffered = buffered.substring(nlIdx + 1);
-            if (line.isEmpty) {
-              currentEvent = null;
-            } else if (line.startsWith('event:')) {
-              currentEvent = line.substring(6).trim();
-            } else if (line.startsWith('data:') && currentEvent != null) {
-              final dataStr = line.substring(5).trim();
-              try {
-                yield {
-                  'event': currentEvent,
-                  'data': jsonDecode(dataStr),
-                };
-              } catch (_) {
-                // Ignore malformed keepalive frames.
-              }
+          if (line.isEmpty) {
+            currentEvent = null;
+          } else if (line.startsWith('event:')) {
+            currentEvent = line.substring(6).trim();
+          } else if (line.startsWith('data:') && currentEvent != null) {
+            final dataStr = line.substring(5).trim();
+            try {
+              yield {
+                'event': currentEvent,
+                'data': jsonDecode(dataStr),
+              };
+            } catch (_) {
+              // Ignore malformed keepalive frames.
             }
-            nlIdx = buffered.indexOf('\n');
           }
-          lineBuffer
-            ..clear()
-            ..write(buffered);
         }
       } catch (_) {
         // Reconnect below unless explicitly closed.

@@ -589,7 +589,7 @@ const releaseOrphanMachineLocks = `-- name: ReleaseOrphanMachineLocks :execrows
 DELETE FROM machine_locks ml
 WHERE NOT EXISTS (
     SELECT 1 FROM job_targets jt
-    WHERE jt.id = ml.target_id AND jt.status IN ('queued', 'running', 'reconciling')
+    WHERE jt.id = ml.target_id AND jt.status IN ('queued', 'running', 'reconciling', 'unknown')
 )
 `
 

@@ -255,6 +255,9 @@ type Hub struct {
 	pendingMetrics  []MetricInsertRow
 	hourBlocks      map[metricBlockKey][]store.BlockSample
 	dirtyBlocks     map[metricBlockKey]struct{}
+	hydratedBlocks  map[metricBlockKey]struct{}
+	blockFlushMu    sync.Mutex
+	blockFlushCh    chan struct{}
 }
 
 // New creates a Hub with sensible defaults.
@@ -324,6 +327,8 @@ func New(repo Repository, cfg Config) *Hub {
 		dirtyTelemetry:  make(map[uuid.UUID]TelemetryUpdateRow),
 		hourBlocks:      make(map[metricBlockKey][]store.BlockSample),
 		dirtyBlocks:     make(map[metricBlockKey]struct{}),
+		hydratedBlocks:  make(map[metricBlockKey]struct{}),
+		blockFlushCh:    make(chan struct{}, 1),
 	}
 }
 
@@ -415,21 +420,26 @@ func (h *Hub) flushBlocks(ctx context.Context) {
 	if h.blockRepo == nil {
 		return
 	}
+	h.blockFlushMu.Lock()
+	defer h.blockFlushMu.Unlock()
+
 	h.liveMu.Lock()
 	if len(h.dirtyBlocks) == 0 {
 		h.liveMu.Unlock()
 		return
 	}
 	type pendingFlush struct {
-		key     metricBlockKey
-		samples []store.BlockSample
+		key      metricBlockKey
+		samples  []store.BlockSample
+		hydrated bool
 	}
 	batch := make([]pendingFlush, 0, len(h.dirtyBlocks))
 	for k := range h.dirtyBlocks {
 		if s := h.hourBlocks[k]; len(s) > 0 {
 			cp := make([]store.BlockSample, len(s))
 			copy(cp, s)
-			batch = append(batch, pendingFlush{key: k, samples: cp})
+			_, hyd := h.hydratedBlocks[k]
+			batch = append(batch, pendingFlush{key: k, samples: cp, hydrated: hyd})
 		}
 		delete(h.dirtyBlocks, k)
 	}
@@ -437,26 +447,59 @@ func (h *Hub) flushBlocks(ctx context.Context) {
 	for k := range h.hourBlocks {
 		if k.bucketHour.Before(cutoff) {
 			delete(h.hourBlocks, k)
+			delete(h.hydratedBlocks, k)
 		}
 	}
 	h.liveMu.Unlock()
 
+	requeue := func(k metricBlockKey) {
+		h.liveMu.Lock()
+		h.dirtyBlocks[k] = struct{}{}
+		h.liveMu.Unlock()
+	}
+
 	for _, item := range batch {
 		fctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-		existing, err := h.blockRepo.GetMetricBlock(fctx, item.key.machineID, item.key.kind, item.key.bucketHour)
-		if err != nil {
-			cancel()
-			h.logger.Warn("load metric block failed", "machine_id", item.key.machineID, "kind", item.key.kind, "err", err)
-			continue
+		samples := item.samples
+		if !item.hydrated {
+			existing, err := h.blockRepo.GetMetricBlock(fctx, item.key.machineID, item.key.kind, item.key.bucketHour)
+			if err != nil {
+				cancel()
+				requeue(item.key)
+				h.logger.Warn("load metric block failed", "machine_id", item.key.machineID, "kind", item.key.kind, "err", err)
+				continue
+			}
+			if len(existing) > 0 {
+				if prev, derr := store.DecodeMetricBlockRaw(existing); derr == nil && len(prev) > 0 {
+					combined := make([]store.BlockSample, 0, len(prev)+len(samples))
+					combined = append(combined, prev...)
+					combined = append(combined, samples...)
+					samples = combined
+					h.liveMu.Lock()
+					if cur, ok := h.hourBlocks[item.key]; ok {
+						mergedMem := make([]store.BlockSample, 0, len(prev)+len(cur))
+						mergedMem = append(mergedMem, prev...)
+						mergedMem = append(mergedMem, cur...)
+						h.hourBlocks[item.key] = mergedMem
+					}
+					h.liveMu.Unlock()
+				}
+			}
 		}
-		merged, count, err := store.MergeMetricBlock(existing, item.samples)
+		merged, count, err := store.EncodeMetricBlock(samples)
 		if err != nil {
 			cancel()
+			requeue(item.key)
 			h.logger.Warn("encode metric block failed", "machine_id", item.key.machineID, "kind", item.key.kind, "err", err)
 			continue
 		}
 		if err := h.blockRepo.UpsertMetricBlock(fctx, item.key.machineID, item.key.kind, item.key.bucketHour, store.MetricBlockCodecGzipJSON, count, merged); err != nil {
+			requeue(item.key)
 			h.logger.Warn("upsert metric block failed", "machine_id", item.key.machineID, "kind", item.key.kind, "err", err)
+		} else if !item.hydrated {
+			h.liveMu.Lock()
+			h.hydratedBlocks[item.key] = struct{}{}
+			h.liveMu.Unlock()
 		}
 		cancel()
 	}
@@ -485,6 +528,17 @@ func (h *Hub) Run(ctx context.Context) {
 	startupTimer := time.NewTimer(h.cfg.StartupGracePeriod)
 	defer startupTimer.Stop()
 
+	go func() {
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-h.blockFlushCh:
+				h.flushBlocks(ctx)
+			}
+		}
+	}()
+
 	for {
 		select {
 		case <-ctx.Done():
@@ -503,7 +557,10 @@ func (h *Hub) Run(ctx context.Context) {
 		case <-metricFlushTicker.C:
 			h.flushMetrics(ctx)
 		case <-blockFlushTicker.C:
-			h.flushBlocks(ctx)
+			select {
+			case h.blockFlushCh <- struct{}{}:
+			default:
+			}
 		}
 	}
 }
@@ -1005,7 +1062,10 @@ func (h *Hub) readLoop(conn *agentConn) {
 						h.appendBlockSample(conn.machine.ID, "mining", observedAt, compactMin)
 					}
 					if !prevHour.IsZero() && curHour.After(prevHour) {
-						go h.flushBlocks(context.Background())
+						select {
+						case h.blockFlushCh <- struct{}{}:
+						default:
+						}
 					}
 				} else if h.batchRepo != nil {
 					var toFlush bool

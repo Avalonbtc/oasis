@@ -267,60 +267,156 @@ func (s *PGStore) ClaimNextQueuedTarget(ctx context.Context, leaseID uuid.UUID, 
 		rec     TargetRecord
 		claimed bool
 	)
-	err := s.withTx(ctx, func(q db.Querier) error {
-		row, err := q.ClaimNextQueuedTarget(ctx)
-		if err != nil {
-			if errors.Is(err, pgx.ErrNoRows) {
-				return nil
+	const maxAttempts = 4
+	base, canTx := s.q.(*db.Queries)
+	for attempt := 0; attempt < maxAttempts; attempt++ {
+		retry := false
+		var err error
+		if s.tx != nil && canTx {
+			var tx pgx.Tx
+			tx, err = s.tx.Begin(ctx)
+			if err != nil {
+				return TargetRecord{}, false, err
 			}
-			return err
-		}
-		locked, err := q.AcquireMachineLock(ctx, db.AcquireMachineLockParams{
-			MachineID:  row.MachineID,
-			TargetID:   row.ID,
-			AcquiredAt: now,
-		})
-		if err != nil {
-			return err
-		}
-		if locked == 0 {
-			return nil
-		}
-		updated, err := q.MarkTargetRunning(ctx, db.MarkTargetRunningParams{
-			ID:         row.ID,
-			LeaseID:    &leaseID,
-			LeaseUntil: &leaseUntil,
-			StartedAt:  &now,
-		})
-		if err != nil {
-			return err
-		}
-		if updated == 0 {
-			_ = q.ReleaseMachineLock(ctx, db.ReleaseMachineLockParams{
-				MachineID: row.MachineID,
-				TargetID:  row.ID,
+			q := base.WithTx(tx)
+			err = func() error {
+				defer func() { _ = tx.Rollback(ctx) }()
+				row, err := q.ClaimNextQueuedTarget(ctx)
+				if err != nil {
+					if errors.Is(err, pgx.ErrNoRows) {
+						return nil
+					}
+					return err
+				}
+				// Serialize concurrency accounting per job under READ COMMITTED.
+				if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtext($1::text))", row.JobID.String()); err != nil {
+					return err
+				}
+				var runningCount, maxConc int32
+				if err := tx.QueryRow(ctx, `
+					SELECT
+						(SELECT count(*)::int FROM job_targets r WHERE r.job_id = j.id AND r.status IN ('running', 'reconciling')),
+						j.concurrency
+					FROM jobs j
+					WHERE j.id = $1`, row.JobID).Scan(&runningCount, &maxConc); err != nil {
+					return err
+				}
+				if runningCount >= maxConc {
+					retry = true
+					return nil
+				}
+				locked, err := q.AcquireMachineLock(ctx, db.AcquireMachineLockParams{
+					MachineID:  row.MachineID,
+					TargetID:   row.ID,
+					AcquiredAt: now,
+				})
+				if err != nil {
+					return err
+				}
+				if locked == 0 {
+					retry = true
+					return nil
+				}
+				updated, err := q.MarkTargetRunning(ctx, db.MarkTargetRunningParams{
+					ID:         row.ID,
+					LeaseID:    &leaseID,
+					LeaseUntil: &leaseUntil,
+					StartedAt:  &now,
+				})
+				if err != nil {
+					return err
+				}
+				if updated == 0 {
+					_ = q.ReleaseMachineLock(ctx, db.ReleaseMachineLockParams{
+						MachineID: row.MachineID,
+						TargetID:  row.ID,
+					})
+					retry = true
+					return nil
+				}
+				if err := tx.Commit(ctx); err != nil {
+					return err
+				}
+				claimed = true
+				rec = TargetRecord{
+					ID:          row.ID,
+					JobID:       row.JobID,
+					MachineID:   row.MachineID,
+					MachineName: row.MachineName,
+					Ordinal:     int(row.Ordinal),
+					OperationID: row.OperationID,
+					Status:      domain.TargetStatusRunning,
+					LeaseID:     &leaseID,
+					LeaseUntil:  &leaseUntil,
+					StartedAt:   &now,
+				}
+				return nil
+			}()
+		} else {
+			err = s.withTx(ctx, func(q db.Querier) error {
+				row, err := q.ClaimNextQueuedTarget(ctx)
+				if err != nil {
+					if errors.Is(err, pgx.ErrNoRows) {
+						return nil
+					}
+					return err
+				}
+				locked, err := q.AcquireMachineLock(ctx, db.AcquireMachineLockParams{
+					MachineID:  row.MachineID,
+					TargetID:   row.ID,
+					AcquiredAt: now,
+				})
+				if err != nil {
+					return err
+				}
+				if locked == 0 {
+					retry = true
+					return nil
+				}
+				updated, err := q.MarkTargetRunning(ctx, db.MarkTargetRunningParams{
+					ID:         row.ID,
+					LeaseID:    &leaseID,
+					LeaseUntil: &leaseUntil,
+					StartedAt:  &now,
+				})
+				if err != nil {
+					return err
+				}
+				if updated == 0 {
+					_ = q.ReleaseMachineLock(ctx, db.ReleaseMachineLockParams{
+						MachineID: row.MachineID,
+						TargetID:  row.ID,
+					})
+					retry = true
+					return nil
+				}
+				claimed = true
+				rec = TargetRecord{
+					ID:          row.ID,
+					JobID:       row.JobID,
+					MachineID:   row.MachineID,
+					MachineName: row.MachineName,
+					Ordinal:     int(row.Ordinal),
+					OperationID: row.OperationID,
+					Status:      domain.TargetStatusRunning,
+					LeaseID:     &leaseID,
+					LeaseUntil:  &leaseUntil,
+					StartedAt:   &now,
+				}
+				return nil
 			})
-			return nil
 		}
-		claimed = true
-		rec = TargetRecord{
-			ID:          row.ID,
-			JobID:       row.JobID,
-			MachineID:   row.MachineID,
-			MachineName: row.MachineName,
-			Ordinal:     int(row.Ordinal),
-			OperationID: row.OperationID,
-			Status:      domain.TargetStatusRunning,
-			LeaseID:     &leaseID,
-			LeaseUntil:  &leaseUntil,
-			StartedAt:   &now,
+		if err != nil {
+			return TargetRecord{}, false, err
 		}
-		return nil
-	})
-	if err != nil || !claimed {
-		return TargetRecord{}, false, err
+		if claimed {
+			return rec, true, nil
+		}
+		if !retry {
+			return TargetRecord{}, false, nil
+		}
 	}
-	return rec, true, nil
+	return TargetRecord{}, false, nil
 }
 
 func (s *PGStore) RenewTargetLease(ctx context.Context, targetID, leaseID uuid.UUID, leaseUntil time.Time) (bool, error) {

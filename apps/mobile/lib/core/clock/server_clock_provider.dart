@@ -9,7 +9,11 @@ class ServerClockOffsetNotifier extends StateNotifier<Duration> {
     if (oasisTimeHeader == null || oasisTimeHeader.isEmpty) return;
     final serverTime = DateTime.tryParse(oasisTimeHeader);
     if (serverTime == null) return;
-    state = serverTime.toUtc().difference(DateTime.now().toUtc());
+    final next = serverTime.toUtc().difference(DateTime.now().toUtc());
+    // Ignore sub-2s network jitter so listeners don't rebuild on every HTTP response.
+    if ((next - state).abs() >= const Duration(seconds: 2)) {
+      state = next;
+    }
   }
 }
 

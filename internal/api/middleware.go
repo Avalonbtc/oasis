@@ -214,8 +214,8 @@ func ReadOnlyGuardMiddleware() func(http.Handler) http.Handler {
 			}
 
 			path := r.URL.Path
-			if path == "/api/v1/auth/tokens" ||
-				strings.HasPrefix(path, "/api/v1/auth/tokens/") ||
+			if path == "/api/v1/tokens" ||
+				strings.HasPrefix(path, "/api/v1/tokens/") ||
 				path == "/mcp" ||
 				strings.HasPrefix(path, "/mcp/") ||
 				strings.HasSuffix(path, "/terminal") {

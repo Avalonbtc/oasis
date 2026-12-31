@@ -66,6 +66,32 @@ type Client struct {
 	policyDigest   string
 }
 
+func loadPersistedPolicySync(dataDir string) (protocol.PolicySyncPayload, bool) {
+	if dataDir == "" {
+		return protocol.PolicySyncPayload{}, false
+	}
+	raw, err := os.ReadFile(filepath.Join(dataDir, "policy.json"))
+	if err != nil {
+		return protocol.PolicySyncPayload{}, false
+	}
+	var ps protocol.PolicySyncPayload
+	if err := json.Unmarshal(raw, &ps); err != nil {
+		return protocol.PolicySyncPayload{}, false
+	}
+	return ps, true
+}
+
+func savePersistedPolicySync(dataDir string, ps protocol.PolicySyncPayload) {
+	if dataDir == "" {
+		return
+	}
+	raw, err := json.Marshal(ps)
+	if err != nil {
+		return
+	}
+	_ = WriteFileAtomic(filepath.Join(dataDir, "policy.json"), raw, 0o600)
+}
+
 func (c *Client) loadPolicyDigest() string {
 	c.policyDigestMu.Lock()
 	defer c.policyDigestMu.Unlock()
@@ -73,22 +99,32 @@ func (c *Client) loadPolicyDigest() string {
 		return c.policyDigest
 	}
 	if c.sup != nil && c.sup.dataDir != "" {
-		if raw, err := os.ReadFile(filepath.Join(c.sup.dataDir, "policy_digest")); err == nil {
-			c.policyDigest = strings.TrimSpace(string(raw))
+		// Only advertise a saved digest when policy.json is present on disk so the
+		// server re-syncs watchdog/autofan policy after upgrades or cleared state.
+		if ps, ok := loadPersistedPolicySync(c.sup.dataDir); ok {
+			if ps.Digest != "" {
+				c.policyDigest = ps.Digest
+				return c.policyDigest
+			}
+			if raw, err := os.ReadFile(filepath.Join(c.sup.dataDir, "policy_digest")); err == nil {
+				c.policyDigest = strings.TrimSpace(string(raw))
+			}
 		}
 	}
 	return c.policyDigest
 }
 
-func (c *Client) savePolicyDigest(digest string) {
-	if digest == "" {
-		return
+func (c *Client) savePolicySync(ps protocol.PolicySyncPayload) {
+	if ps.Digest != "" {
+		c.policyDigestMu.Lock()
+		c.policyDigest = ps.Digest
+		c.policyDigestMu.Unlock()
 	}
-	c.policyDigestMu.Lock()
-	c.policyDigest = digest
-	c.policyDigestMu.Unlock()
 	if c.sup != nil && c.sup.dataDir != "" {
-		_ = WriteFileAtomic(filepath.Join(c.sup.dataDir, "policy_digest"), []byte(digest+"\n"), 0o600)
+		savePersistedPolicySync(c.sup.dataDir, ps)
+		if ps.Digest != "" {
+			_ = WriteFileAtomic(filepath.Join(c.sup.dataDir, "policy_digest"), []byte(ps.Digest+"\n"), 0o600)
+		}
 	}
 }
 
@@ -593,9 +629,7 @@ func (c *Client) runOnce(parentCtx context.Context) (bool, error) {
 				continue
 			}
 			prevDigest := c.loadPolicyDigest()
-			if ps.Digest != "" {
-				c.savePolicyDigest(ps.Digest)
-			}
+			c.savePolicySync(ps)
 			if c.watchdog != nil {
 				c.watchdog.UpdatePolicy(ps.Policy)
 			}
