@@ -151,6 +151,32 @@ class NativeNavBridge {
       await _channel.invokeMethod<void>('setNavDepth', clamped);
     } catch (_) {}
   }
+
+  Future<({String versionName, int buildNumber})?> getAppVersion() async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.iOS) return null;
+    try {
+      final res =
+          await _channel.invokeMapMethod<String, dynamic>('getAppVersion');
+      if (res == null) return null;
+      final name = (res['versionName'] as String?)?.trim();
+      final code = (res['versionCode'] as num?)?.toInt();
+      return (
+        versionName: (name != null && name.isNotEmpty) ? name : '2.0.0',
+        buildNumber: (code != null && code > 0) ? code : 1,
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<bool> openUrl(String url) async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.iOS) return false;
+    try {
+      return await _channel.invokeMethod<bool>('openUrl', url) ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
 }
 
 /// Tracks pushed [PageRoute] depth (ignoring dialogs and bottom sheets) and

@@ -34,6 +34,7 @@ import {
   type DerivedMachineRow,
   type MachineInput,
 } from './model';
+import { FleetHistoryPanel } from './FleetHistoryPanel';
 const MachineFormModal = lazy(() => import('./MachineFormModal').then((m) => ({ default: m.MachineFormModal })));
 const BatchImportModal = lazy(() => import('./BatchImportModal').then((m) => ({ default: m.BatchImportModal })));
 
@@ -313,6 +314,8 @@ export function FleetPage({
           </div>
         </div>
       )}
+
+      <FleetHistoryPanel farmId={farmId} />
 
       {/* Exact HiveOS Floating Workers Toolbar (Screenshot 1) */}
       <div className="workers-toolbar">

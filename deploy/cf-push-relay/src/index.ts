@@ -35,6 +35,8 @@ interface AndroidReleaseManifest {
   sha256?: string;
   size_bytes?: number;
   asset_name?: string;
+  changelog?: string;
+  published_at?: string;
 }
 
 interface ResolvedAndroidRelease {
@@ -435,8 +437,8 @@ export function createRelayHandler(opts: RelayHandlerOptions = {}) {
         ? manifest.size_bytes
         : 0,
       assetName,
-      changelog: '',
-      publishedAt: '',
+      changelog: typeof manifest.changelog === 'string' ? manifest.changelog.trim() : '',
+      publishedAt: typeof manifest.published_at === 'string' ? manifest.published_at.trim() : '',
       directUrl: `https://github.com/${repo}/releases/download/${encodeURIComponent(tag)}/${encodeURIComponent(assetName)}`,
     };
   }
@@ -483,6 +485,8 @@ export function createRelayHandler(opts: RelayHandlerOptions = {}) {
       let sha256 = '';
       let sizeBytes = apk.size;
       let assetName = apk.name;
+      let changelog = (rel.body ?? '').trim();
+      let publishedAt = rel.published_at ?? '';
 
       let directUrl = apk.browser_download_url;
 
@@ -515,6 +519,12 @@ export function createRelayHandler(opts: RelayHandlerOptions = {}) {
               if (matched) {
                 directUrl = matched.browser_download_url;
               }
+            }
+            if (!changelog && typeof manifest.changelog === 'string' && manifest.changelog.trim()) {
+              changelog = manifest.changelog.trim();
+            }
+            if (!publishedAt && typeof manifest.published_at === 'string' && manifest.published_at.trim()) {
+              publishedAt = manifest.published_at.trim();
             }
           }
         } catch {
@@ -549,8 +559,8 @@ export function createRelayHandler(opts: RelayHandlerOptions = {}) {
         sha256,
         sizeBytes,
         assetName,
-        changelog: (rel.body ?? '').trim(),
-        publishedAt: rel.published_at ?? '',
+        changelog,
+        publishedAt,
         directUrl,
       });
     }

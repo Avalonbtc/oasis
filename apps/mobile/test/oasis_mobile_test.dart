@@ -16,8 +16,10 @@ import 'package:oasis_mobile/core/storage/secure_store.dart';
 import 'package:oasis_mobile/core/theme.dart';
 import 'package:oasis_mobile/core/updater/app_updater.dart';
 import 'package:oasis_mobile/features/alerts/alerts_page.dart';
+import 'package:oasis_mobile/features/control/flights_page.dart';
 import 'package:oasis_mobile/features/fleet/fleet_model.dart';
 import 'package:oasis_mobile/features/machine/machine_detail_page.dart';
+import 'package:oasis_mobile/features/settings/more_page.dart';
 import 'package:oasis_mobile/main.dart';
 import 'package:oasis_mobile/widgets/oasis_glass_motion.dart';
 import 'package:oasis_mobile/widgets/oasis_push_banner.dart';
@@ -1422,6 +1424,124 @@ void main() {
       expect(sum.minGpuTempC, 62.0);
       expect(sum.maxGpuTempC, 68.0);
       expect(sum.maxTempC, 68.0);
+    });
+
+    test('FlightTaskModel.toJson preserves advanced miner/config fields on round-trip', () {
+      final raw = {
+        'instance': 'gpu-1',
+        'ordinal': 2,
+        'wallet_id': 'w-1',
+        'miner': {
+          'adapter': 'rigel',
+          'name': 'Rigel',
+          'version': '1.19.0',
+          'url': 'https://example.com/rigel.tar.gz',
+          'sha256': 'abc123',
+          'capabilities': ['gpu', 'oc'],
+        },
+        'pool_urls': ['stratum+tcp://pool.example.com:4444'],
+        'config': {
+          'algorithm': 'pyrinhash',
+          'wallet_template': '%WAL%.%WORKER_NAME%',
+          'password': 'x',
+          'api_port': 5000,
+          'extra_args': ['--no-watchdog'],
+          'user_config': {'custom_flag': true},
+        },
+      };
+      final model = FlightTaskModel.fromJson(raw);
+      final encoded = model.toJson(ordinalOverride: 0);
+      expect(encoded['instance'], 'gpu-1');
+      expect(encoded['ordinal'], 0);
+      expect(encoded['wallet_id'], 'w-1');
+      expect((encoded['miner'] as Map)['capabilities'], ['gpu', 'oc']);
+      expect((encoded['config'] as Map)['user_config'], {'custom_flag': true});
+      expect((encoded['config'] as Map)['extra_args'], ['--no-watchdog']);
+      expect((encoded['config'] as Map)['api_port'], 5000);
+    });
+
+    testWidgets('FlightsPage and WalletsPage gate CRUD controls by read-only role',
+        (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final sampleSheet = FlightSheetModel.fromJson({
+        'id': 'fs-1',
+        'name': 'XMR-Main',
+        'version': 3,
+        'tasks': [
+          {
+            'instance': 'cpu-1',
+            'wallet_id': 'w-1',
+            'miner': {'adapter': 'xmrig', 'name': 'XMRig'},
+            'pool_urls': ['pool.supportxmr.com:443'],
+            'config': {'algorithm': 'rx/0'},
+          },
+        ],
+      });
+      final sampleWallet = WalletModel.fromJson({
+        'id': 'w-1',
+        'name': 'XMR-Vault',
+        'coin_symbol': 'XMR',
+        'address': '4DSQMNzz...',
+        'revision': 2,
+      });
+
+      Widget buildApp(String key, Widget child, {required bool readOnly}) =>
+          ProviderScope(
+            key: ValueKey(key),
+            overrides: [
+              isReadOnlyProvider.overrideWithValue(readOnly),
+              flightSheetsProvider.overrideWith((_) async => [sampleSheet]),
+              walletsProvider.overrideWith((_) async => [sampleWallet]),
+              flightSheetUsageProvider.overrideWithValue(const {'fs-1': 2}),
+            ],
+            child: MaterialApp(theme: OasisTheme.light(), home: child),
+          );
+
+      // Admin sees create and action menu on FlightsPage.
+      await tester.pumpWidget(
+          buildApp('flights-admin', const FlightsPage(), readOnly: false));
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('新建飞行表'), findsOneWidget);
+      expect(find.byTooltip('操作'), findsOneWidget);
+
+      // Viewer hides create and action menu on FlightsPage.
+      await tester.pumpWidget(
+          buildApp('flights-viewer', const FlightsPage(), readOnly: true));
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('新建飞行表'), findsNothing);
+      expect(find.byTooltip('操作'), findsNothing);
+      expect(find.text('只读账号无法下发飞行表'), findsOneWidget);
+
+      // Admin sees create and action menu on WalletsPage.
+      await tester.pumpWidget(
+          buildApp('wallets-admin', const WalletsPage(), readOnly: false));
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('新建钱包'), findsOneWidget);
+      expect(find.byTooltip('操作'), findsOneWidget);
+
+      // Viewer hides create and action menu on WalletsPage.
+      await tester.pumpWidget(
+          buildApp('wallets-viewer', const WalletsPage(), readOnly: true));
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('新建钱包'), findsNothing);
+      expect(find.byTooltip('操作'), findsNothing);
+    });
+
+    testWidgets('AboutPrivacyPage displays public privacy policy URL',
+        (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: OasisTheme.light(),
+          home: const AboutPrivacyPage(),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text(kPrivacyPolicyUrl), findsOneWidget);
+      expect(find.byTooltip('复制链接'), findsOneWidget);
     });
   });
 }

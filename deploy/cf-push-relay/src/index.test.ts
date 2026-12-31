@@ -379,4 +379,43 @@ describe('oasis-push-relay Cloudflare Worker', () => {
     expect(authHeaders.length).toBe(2);
     expect(authHeaders[0]).toBe(authHeaders[1]);
   });
+
+  it('propagates changelog and published_at from direct manifest fallback when GitHub API is rate limited', async () => {
+    const env = await generateTestEnv();
+    const fakeSha = 'b'.repeat(64);
+    const handler = createRelayHandler({
+      fetchFn: async (input) => {
+        const u = String(input);
+        if (u.includes('api.github.com/repos/')) {
+          return new Response('rate limit', { status: 403 });
+        }
+        if (u.endsWith('/releases/latest/download/oasis-android-manifest.json')) {
+          return new Response(
+            JSON.stringify({
+              tag: 'mobile-v2.0.0-b15',
+              version: '2.0.0',
+              build_number: 15,
+              sha256: fakeSha,
+              size_bytes: 20123456,
+              asset_name: 'Oasis-v2.0.0-b15-arm64.apk',
+              changelog: '- Swiss dashboard\n- Flight sheet CRUD',
+              published_at: '2027-01-01T00:00:00Z',
+            }),
+            { status: 200 },
+          );
+        }
+        return new Response('not found', { status: 404 });
+      },
+    });
+
+    const res = await handler.fetch(
+      new Request('https://relay.test/api/v1/app/android/latest'),
+      env,
+    );
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as Record<string, unknown>;
+    expect(body.tag).toBe('mobile-v2.0.0-b15');
+    expect(body.changelog).toBe('- Swiss dashboard\n- Flight sheet CRUD');
+    expect(body.published_at).toBe('2027-01-01T00:00:00Z');
+  });
 });

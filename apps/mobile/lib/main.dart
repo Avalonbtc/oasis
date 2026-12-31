@@ -84,6 +84,7 @@ class _OasisAppState extends ConsumerState<OasisApp> with WidgetsBindingObserver
       () async {
         await ref.read(serverListProvider.notifier).reloadFromStore();
         if (!mounted) return;
+        ref.invalidate(fleetHistoryProvider);
         final synced = await PushService.instance
             .onAppResumed(ref.read(oasisApiProvider));
         if (synced && mounted) {

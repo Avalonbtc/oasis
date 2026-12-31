@@ -21,6 +21,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/alerts/channels": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get APNs/FCM cloud push configuration status and registered devices */
+        get: operations["get-alert-channels"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/alerts/deliveries": {
         parameters: {
             query?: never;
@@ -101,6 +118,23 @@ export interface paths {
         put?: never;
         /** Mobile / PWA device login */
         post: operations["device-login"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/device/logout": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Revoke the current mobile / PWA device session */
+        post: operations["device-logout"];
         delete?: never;
         options?: never;
         head?: never;
@@ -218,6 +252,23 @@ export interface paths {
         };
         /** Get current authenticated identity */
         get: operations["auth-me"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/bootstrap": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Combined initial session, farms, and fleet telemetry in a single round-trip */
+        get: operations["get-bootstrap"];
         put?: never;
         post?: never;
         delete?: never;
@@ -802,6 +853,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/telemetry/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get aggregated multi-coin historical hashrate curve for a farm */
+        get: operations["get-fleet-history"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/tokens": {
         parameters: {
             query?: never;
@@ -1042,6 +1110,21 @@ export interface components {
             server_url: string;
             tls_pin_sha256?: string;
         };
+        BootstrapOutputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/BootstrapOutputBody.json
+             */
+            readonly $schema?: string;
+            farms: components["schemas"]["FarmView"][] | null;
+            machines: components["schemas"]["MachineView"][] | null;
+            /** Format: int64 */
+            online_count: number;
+            /** Format: int64 */
+            total_count: number;
+            user: components["schemas"]["UserStruct"];
+        };
         BootstrapResult: {
             /**
              * Format: uri
@@ -1058,6 +1141,21 @@ export interface components {
             /** Format: int64 */
             huge_pages?: number;
             msr?: boolean;
+        };
+        ChannelStatus: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/ChannelStatus.json
+             */
+            readonly $schema?: string;
+            apns_bundle_id?: string;
+            apns_configured: boolean;
+            fcm_configured: boolean;
+            fcm_project_id?: string;
+            proxy_configured: boolean;
+            registered_devices: components["schemas"]["RegisteredPushDevice"][] | null;
+            relay_configured?: boolean;
         };
         CoinDTO: {
             /**
@@ -1318,6 +1416,47 @@ export interface components {
             timezone: string;
             /** Format: date-time */
             updated_at: string;
+        };
+        FleetHistoryBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/FleetHistoryBody.json
+             */
+            readonly $schema?: string;
+            algorithm?: string;
+            /** Format: double */
+            avg_hs: number;
+            coin: string;
+            coins: components["schemas"]["FleetHistoryCoin"][] | null;
+            /** Format: double */
+            current_hs: number;
+            /** Format: double */
+            delta_pct: number;
+            /** Format: int64 */
+            hours: number;
+            /** Format: double */
+            max_hs: number;
+            /** Format: double */
+            min_hs: number;
+            points: components["schemas"]["FleetHistoryPoint"][] | null;
+        };
+        FleetHistoryCoin: {
+            algorithm?: string;
+            coin: string;
+            /** Format: double */
+            current_hs: number;
+            is_gpu: boolean;
+            /** Format: int64 */
+            rigs: number;
+        };
+        FleetHistoryPoint: {
+            /** Format: date-time */
+            at: string;
+            /** Format: double */
+            hs: number;
+            /** Format: int64 */
+            rigs: number;
         };
         FlightSheetCreateInputBody: {
             /**
@@ -1646,6 +1785,7 @@ export interface components {
             auth_kind: string;
             csrf_token?: string;
             device_session_id?: string;
+            role: string;
             user_id: string;
             username: string;
         };
@@ -1749,6 +1889,11 @@ export interface components {
              */
             readonly $schema?: string;
             results: components["schemas"]["HostKeyProbeResult"][] | null;
+        };
+        RegisteredPushDevice: {
+            apns_sandbox: boolean;
+            platform: string;
+            token_prefix: string;
         };
         ResolveTargetInputBody: {
             /**
@@ -1962,6 +2107,12 @@ export interface components {
             /** Format: date-time */
             created_at: string;
             id: string;
+            role?: string;
+            username: string;
+        };
+        UserStruct: {
+            csrf_token?: string;
+            user_id: string;
             username: string;
         };
         WalletDTO: {
@@ -2063,6 +2214,35 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ListAdaptersOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-alert-channels": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChannelStatus"];
                 };
             };
             /** @description Error */
@@ -2269,6 +2449,33 @@ export interface operations {
             };
         };
     };
+    "device-logout": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     "device-refresh": {
         parameters: {
             query?: never;
@@ -2444,6 +2651,7 @@ export interface operations {
             /** @description No Content */
             204: {
                 headers: {
+                    "Set-Cookie"?: string;
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -2475,6 +2683,35 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MeOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-bootstrap": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BootstrapOutputBody"];
                 };
             };
             /** @description Error */
@@ -4092,6 +4329,40 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TelemetryOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-fleet-history": {
+        parameters: {
+            query?: {
+                farm_id?: string;
+                coin?: string;
+                hours?: number;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FleetHistoryBody"];
                 };
             };
             /** @description Error */

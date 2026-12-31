@@ -182,39 +182,242 @@ class OCTemplateModel {
       );
 }
 
+class MinerReleaseModel {
+  final String version;
+  final String url;
+  final String executable;
+  final String sha256;
+
+  const MinerReleaseModel({
+    required this.version,
+    required this.url,
+    this.executable = '',
+    this.sha256 = '',
+  });
+
+  factory MinerReleaseModel.fromJson(Map<String, dynamic> json) =>
+      MinerReleaseModel(
+        version: (json['version'] as String?) ?? '',
+        url: (json['url'] as String?) ?? '',
+        executable: (json['executable'] as String?) ?? '',
+        sha256: (json['sha256'] as String?) ?? '',
+      );
+}
+
+class AdapterInfoModel {
+  final String id;
+  final String name;
+  final bool supportsMultiPool;
+  final List<MinerReleaseModel> releases;
+
+  const AdapterInfoModel({
+    required this.id,
+    required this.name,
+    this.supportsMultiPool = true,
+    this.releases = const [],
+  });
+
+  factory AdapterInfoModel.fromJson(Map<String, dynamic> json) =>
+      AdapterInfoModel(
+        id: (json['id'] as String?) ?? '',
+        name: (json['name'] as String?) ?? '',
+        supportsMultiPool: (json['supports_multi_pool'] as bool?) ?? true,
+        releases: ((json['releases'] as List<dynamic>?) ?? const [])
+            .whereType<Map<String, dynamic>>()
+            .map(MinerReleaseModel.fromJson)
+            .toList(),
+      );
+}
+
+class PoolServerModel {
+  final String region;
+  final String url;
+  final bool ssl;
+  final int port;
+
+  const PoolServerModel({
+    required this.region,
+    required this.url,
+    this.ssl = false,
+    this.port = 0,
+  });
+
+  factory PoolServerModel.fromJson(Map<String, dynamic> json) => PoolServerModel(
+        region: (json['region'] as String?) ?? '',
+        url: (json['url'] as String?) ?? '',
+        ssl: (json['ssl'] as bool?) ?? false,
+        port: (json['port'] as num?)?.toInt() ?? 0,
+      );
+}
+
+class PoolPresetModel {
+  final String id;
+  final String name;
+  final String coin;
+  final String algorithm;
+  final List<PoolServerModel> servers;
+
+  const PoolPresetModel({
+    required this.id,
+    required this.name,
+    required this.coin,
+    this.algorithm = '',
+    this.servers = const [],
+  });
+
+  factory PoolPresetModel.fromJson(Map<String, dynamic> json) => PoolPresetModel(
+        id: (json['id'] as String?) ?? '',
+        name: (json['name'] as String?) ?? '',
+        coin: (json['coin'] as String?) ?? '',
+        algorithm: (json['algorithm'] as String?) ?? '',
+        servers: ((json['servers'] as List<dynamic>?) ?? const [])
+            .whereType<Map<String, dynamic>>()
+            .map(PoolServerModel.fromJson)
+            .toList(),
+      );
+}
+
 class FlightTaskModel {
   final String instance;
+  final int ordinal;
   final String walletId;
   final String adapter;
   final String minerName;
+  final String minerVersion;
+  final String minerUrl;
+  final String minerSha256;
+  final String minerExecutable;
   final String algorithm;
+  final String walletTemplate;
+  final String password;
+  final int? threads;
+  final String cpus;
+  final int? apiPort;
+  final List<String> extraArgs;
   final List<String> poolUrls;
   final String customUserConfig;
+  final Map<String, dynamic> rawMiner;
+  final Map<String, dynamic> rawConfig;
 
   const FlightTaskModel({
     required this.instance,
+    this.ordinal = 0,
     required this.walletId,
     required this.adapter,
     required this.minerName,
+    this.minerVersion = '',
+    this.minerUrl = '',
+    this.minerSha256 = '',
+    this.minerExecutable = '',
     required this.algorithm,
+    this.walletTemplate = '',
+    this.password = '',
+    this.threads,
+    this.cpus = '',
+    this.apiPort,
+    this.extraArgs = const [],
     required this.poolUrls,
     required this.customUserConfig,
+    this.rawMiner = const {},
+    this.rawConfig = const {},
   });
 
   factory FlightTaskModel.fromJson(Map<String, dynamic> json) {
     final miner = (json['miner'] as Map<String, dynamic>?) ?? const {};
     final cfg = (json['config'] as Map<String, dynamic>?) ?? const {};
+    final rawPort = (cfg['api_port'] as num?)?.toInt();
     return FlightTaskModel(
       instance: (json['instance'] as String?) ?? 'default',
+      ordinal: (json['ordinal'] as num?)?.toInt() ?? 0,
       walletId: (json['wallet_id'] as String?) ?? '',
       adapter: (miner['adapter'] as String?) ?? '',
-      minerName: (miner['name'] as String?) ?? (miner['adapter'] as String?) ?? '',
+      minerName:
+          (miner['name'] as String?) ?? (miner['adapter'] as String?) ?? '',
+      minerVersion: (miner['version'] as String?) ?? '',
+      minerUrl: (miner['url'] as String?) ?? '',
+      minerSha256: (miner['sha256'] as String?) ?? '',
+      minerExecutable: (miner['executable'] as String?) ?? '',
       algorithm: (cfg['algorithm'] as String?) ?? '',
+      walletTemplate: (cfg['wallet_template'] as String?) ?? '',
+      password: (cfg['password'] as String?) ?? '',
+      threads: (cfg['threads'] as num?)?.toInt(),
+      cpus: (cfg['cpus'] as String?) ?? '',
+      apiPort: (rawPort != null && rawPort > 0) ? rawPort : null,
+      extraArgs: ((cfg['extra_args'] as List<dynamic>?) ?? const [])
+          .map((e) => '$e')
+          .toList(),
       poolUrls: ((json['pool_urls'] as List<dynamic>?) ?? const [])
           .map((e) => '$e')
           .toList(),
       customUserConfig: (cfg['custom_user_config'] as String?) ?? '',
+      rawMiner: Map<String, dynamic>.from(miner),
+      rawConfig: Map<String, dynamic>.from(cfg),
     );
+  }
+
+  /// Merges edited fields onto the original [rawMiner] / [rawConfig] maps so
+  /// advanced fields like `user_config` or `capabilities` survive round-trips.
+  Map<String, dynamic> toJson({int? ordinalOverride}) {
+    final miner = Map<String, dynamic>.from(rawMiner);
+    miner['adapter'] = adapter.trim();
+    miner['name'] =
+        minerName.trim().isNotEmpty ? minerName.trim() : adapter.trim();
+    miner['version'] = minerVersion.trim();
+    miner['url'] = minerUrl.trim();
+    if (minerSha256.trim().isNotEmpty) {
+      miner['sha256'] = minerSha256.trim();
+    } else {
+      miner.remove('sha256');
+    }
+    if (minerExecutable.trim().isNotEmpty) {
+      miner['executable'] = minerExecutable.trim();
+    } else {
+      miner.remove('executable');
+    }
+
+    final cfg = Map<String, dynamic>.from(rawConfig);
+    void setOrRemoveString(String key, String value) {
+      final v = value.trim();
+      if (v.isNotEmpty) {
+        cfg[key] = v;
+      } else {
+        cfg.remove(key);
+      }
+    }
+
+    setOrRemoveString('algorithm', algorithm);
+    setOrRemoveString('wallet_template', walletTemplate);
+    setOrRemoveString('password', password);
+    if (threads != null && threads! > 0) {
+      cfg['threads'] = threads;
+    } else {
+      cfg.remove('threads');
+    }
+    setOrRemoveString('cpus', cpus);
+    if (apiPort != null && apiPort! > 0) {
+      cfg['api_port'] = apiPort;
+    } else {
+      cfg.remove('api_port');
+    }
+    if (extraArgs.isNotEmpty) {
+      cfg['extra_args'] = extraArgs;
+    } else {
+      cfg.remove('extra_args');
+    }
+    if (customUserConfig.trim().isNotEmpty) {
+      cfg['custom_user_config'] = customUserConfig;
+    } else {
+      cfg.remove('custom_user_config');
+    }
+
+    return {
+      'instance': instance.trim(),
+      'ordinal': ordinalOverride ?? ordinal,
+      'wallet_id': walletId.trim(),
+      'miner': miner,
+      'pool_urls': poolUrls.map((e) => e.trim()).where((e) => e.isNotEmpty).toList(),
+      'config': cfg,
+    };
   }
 }
 
@@ -903,6 +1106,70 @@ class OasisApiClient {
         .toList();
   }
 
+  Future<WalletModel> createWallet({
+    required String name,
+    required String coinSymbol,
+    required String address,
+    String note = '',
+  }) async {
+    final res = await dio.post('/api/v1/wallets', data: {
+      'name': name.trim(),
+      'coin_symbol': coinSymbol.trim().toUpperCase(),
+      'address': address.trim(),
+      'extra': {
+        if (note.trim().isNotEmpty) 'notes': note.trim(),
+      },
+    });
+    return WalletModel.fromJson(res.data as Map<String, dynamic>);
+  }
+
+  Future<WalletModel> updateWallet(
+    String id, {
+    required int revision,
+    required String name,
+    String? coinId,
+    required String coinSymbol,
+    required String address,
+    Map<String, dynamic>? extra,
+  }) async {
+    final res = await dio.put('/api/v1/wallets/$id', data: {
+      'revision': revision,
+      'name': name.trim(),
+      if (coinId != null && coinId.isNotEmpty) 'coin_id': coinId,
+      'coin_symbol': coinSymbol.trim().toUpperCase(),
+      'address': address.trim(),
+      if (extra != null) 'extra': extra,
+    });
+    return WalletModel.fromJson(res.data as Map<String, dynamic>);
+  }
+
+  Future<void> deleteWallet(String id) async {
+    await dio.delete('/api/v1/wallets/$id');
+  }
+
+  Future<List<AdapterInfoModel>> listAdapters() async {
+    final res = await dio.get('/api/v1/adapters');
+    final body = res.data as Map<String, dynamic>;
+    final list = (body['adapters'] as List<dynamic>?) ?? const [];
+    return list
+        .whereType<Map<String, dynamic>>()
+        .map(AdapterInfoModel.fromJson)
+        .toList();
+  }
+
+  Future<List<PoolPresetModel>> listPools({String? coin}) async {
+    final res = await dio.get(
+      '/api/v1/pools',
+      queryParameters: (coin != null && coin.isNotEmpty) ? {'coin': coin} : null,
+    );
+    final body = res.data as Map<String, dynamic>;
+    final list = (body['pools'] as List<dynamic>?) ?? const [];
+    return list
+        .whereType<Map<String, dynamic>>()
+        .map(PoolPresetModel.fromJson)
+        .toList();
+  }
+
   Future<List<MachineEventModel>> listMachineMessages(
     String machineId, {
     int limit = 100,
@@ -945,6 +1212,35 @@ class OasisApiClient {
         .whereType<Map<String, dynamic>>()
         .map(FlightSheetModel.fromJson)
         .toList();
+  }
+
+  Future<FlightSheetModel> createFlightSheet({
+    required String name,
+    required List<Map<String, dynamic>> tasks,
+  }) async {
+    final res = await dio.post('/api/v1/flight-sheets', data: {
+      'name': name.trim(),
+      'tasks': tasks,
+    });
+    return FlightSheetModel.fromJson(res.data as Map<String, dynamic>);
+  }
+
+  Future<FlightSheetModel> updateFlightSheet(
+    String id, {
+    required int version,
+    required String name,
+    required List<Map<String, dynamic>> tasks,
+  }) async {
+    final res = await dio.put('/api/v1/flight-sheets/$id', data: {
+      'version': version,
+      'name': name.trim(),
+      'tasks': tasks,
+    });
+    return FlightSheetModel.fromJson(res.data as Map<String, dynamic>);
+  }
+
+  Future<void> deleteFlightSheet(String id) async {
+    await dio.delete('/api/v1/flight-sheets/$id');
   }
 
   Future<List<ScheduleModel>> listSchedules({String? farmId}) async {

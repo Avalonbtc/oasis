@@ -608,6 +608,18 @@ final walletsProvider = FutureProvider<List<WalletModel>>((ref) async {
   return api.listWallets();
 });
 
+final adaptersProvider = FutureProvider<List<AdapterInfoModel>>((ref) async {
+  final api = ref.watch(oasisApiProvider);
+  if (api == null) return const [];
+  return api.listAdapters();
+});
+
+final poolsProvider = FutureProvider<List<PoolPresetModel>>((ref) async {
+  final api = ref.watch(oasisApiProvider);
+  if (api == null) return const [];
+  return api.listPools();
+});
+
 final machineMessagesProvider =
     FutureProvider.family<List<MachineEventModel>, String>(
         (ref, machineId) async {

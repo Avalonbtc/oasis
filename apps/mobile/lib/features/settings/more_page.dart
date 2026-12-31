@@ -1,4 +1,7 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../api/generated/oasis_api.dart';
@@ -170,7 +173,7 @@ class MorePage extends ConsumerWidget {
             ],
             const Divider(height: 1),
             item(Icons.privacy_tip_outlined, '隐私政策与关于',
-                () => push(const _AboutPrivacyPage())),
+                () => push(const AboutPrivacyPage())),
           ]),
           const SectionLabel('账户'),
           group([
@@ -496,6 +499,170 @@ class _JobDetailSheet extends ConsumerWidget {
   }
 }
 
+const String kPrivacyPolicyUrl =
+    'https://github.com/Avalonbtc/oasis/blob/main/docs/privacy-policy.md';
+
+/// Opens a Swiss-styled modal bottom sheet to create or edit a wallet.
+/// Returns the saved [WalletModel] on success, or `null` if cancelled.
+Future<WalletModel?> showWalletEditorSheet(
+  BuildContext context,
+  WidgetRef ref, {
+  WalletModel? existing,
+}) {
+  return showOasisBottomSheet<WalletModel>(
+    context: context,
+    builder: (_) => _WalletEditorSheet(existing: existing),
+  );
+}
+
+class _WalletEditorSheet extends ConsumerStatefulWidget {
+  const _WalletEditorSheet({this.existing});
+  final WalletModel? existing;
+
+  @override
+  ConsumerState<_WalletEditorSheet> createState() => _WalletEditorSheetState();
+}
+
+class _WalletEditorSheetState extends ConsumerState<_WalletEditorSheet> {
+  late final _nameCtrl =
+      TextEditingController(text: widget.existing?.name ?? '');
+  late final _coinCtrl =
+      TextEditingController(text: widget.existing?.coinSymbol ?? '');
+  late final _addrCtrl =
+      TextEditingController(text: widget.existing?.address ?? '');
+  late final _noteCtrl =
+      TextEditingController(text: widget.existing?.note ?? '');
+  bool _saving = false;
+
+  @override
+  void dispose() {
+    _nameCtrl.dispose();
+    _coinCtrl.dispose();
+    _addrCtrl.dispose();
+    _noteCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    final name = _nameCtrl.text.trim();
+    final coin = _coinCtrl.text.trim().toUpperCase();
+    final addr = _addrCtrl.text.trim();
+    final note = _noteCtrl.text.trim();
+    if (name.isEmpty || coin.isEmpty || addr.isEmpty) {
+      showOasisSnack(context, '请填写名称、币种代码与钱包地址', isError: true);
+      return;
+    }
+    final api = ref.read(oasisApiProvider);
+    if (api == null) return;
+
+    setState(() => _saving = true);
+    try {
+      final existing = widget.existing;
+      final WalletModel saved;
+      if (existing != null) {
+        final nextExtra = Map<String, dynamic>.from(existing.extra);
+        if (note.isNotEmpty) {
+          nextExtra['notes'] = note;
+        } else {
+          nextExtra.remove('notes');
+        }
+        saved = await api.updateWallet(
+          existing.id,
+          revision: existing.revision,
+          name: name,
+          coinId: existing.coinId,
+          coinSymbol: coin,
+          address: addr,
+          extra: nextExtra,
+        );
+      } else {
+        saved = await api.createWallet(
+          name: name,
+          coinSymbol: coin,
+          address: addr,
+          note: note,
+        );
+      }
+      ref.invalidate(walletsProvider);
+      ref.invalidate(flightSheetsProvider);
+      if (mounted) {
+        showOasisSnack(context, existing != null ? '钱包已更新' : '钱包已创建');
+        Navigator.pop(context, saved);
+      }
+    } catch (e) {
+      if (mounted) showOasisSnack(context, '保存失败：$e', isError: true);
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final existing = widget.existing;
+    final viewInsets = MediaQuery.viewInsetsOf(context);
+    return Padding(
+      padding: EdgeInsets.fromLTRB(20, 12, 20, 20 + viewInsets.bottom),
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              existing != null ? '编辑钱包' : '新建钱包',
+              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
+            ),
+            const SizedBox(height: 14),
+            TextField(
+              controller: _nameCtrl,
+              decoration: const InputDecoration(
+                labelText: '钱包名称',
+                hintText: '例如：XMR-主力地址',
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _coinCtrl,
+              textCapitalization: TextCapitalization.characters,
+              style: OasisTheme.monoStyle,
+              decoration: const InputDecoration(
+                labelText: '币种代码',
+                hintText: 'XMR / PRL / RVN',
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _addrCtrl,
+              maxLines: 2,
+              minLines: 1,
+              style: OasisTheme.monoStyle.copyWith(fontSize: 12),
+              decoration: const InputDecoration(
+                labelText: '矿池收款地址（仅公开地址字符串）',
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _noteCtrl,
+              decoration: const InputDecoration(
+                labelText: '备注（可选）',
+              ),
+            ),
+            const SizedBox(height: 18),
+            FilledButton(
+              onPressed: _saving ? null : _save,
+              child: _saving
+                  ? const SizedBox.square(
+                      dimension: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : Text(existing != null ? '保存修改' : '创建钱包'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class WalletsPage extends ConsumerWidget {
   const WalletsPage({super.key});
 
@@ -503,25 +670,53 @@ class WalletsPage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final c = context.c;
     final walletsAsync = ref.watch(walletsProvider);
+    final readOnly = ref.watch(isReadOnlyProvider);
+    final addAction = IconButton(
+      tooltip: '新建钱包',
+      onPressed: () => showWalletEditorSheet(context, ref),
+      icon: const Icon(Icons.add_rounded),
+    );
     final refreshAction = IconButton(
       tooltip: '刷新',
       onPressed: () => ref.invalidate(walletsProvider),
       icon: const Icon(Icons.refresh_rounded),
     );
+    final actionList = [
+      if (!readOnly) addAction,
+      refreshAction,
+    ];
     return OasisSubPageScaffold(
       title: const Text('钱包'),
       actions: (OasisResponsive.usesVerticalNavigation(context) &&
-              !NativeNavBridge.instance.enabled)
+              !NativeNavBridge.instance.enabled &&
+              Navigator.canPop(context))
           ? null
-          : [refreshAction],
-      railActions: [refreshAction],
+          : actionList,
+      railActions: actionList,
       body: AdaptiveWidthFrame(
         maxWidth: OasisResponsive.maxReadingWidth,
         child: walletsAsync.when(
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (e, _) => EmptyHint('读取钱包失败：$e'),
         data: (wallets) {
-          if (wallets.isEmpty) return const EmptyHint('还没有钱包');
+          if (wallets.isEmpty) {
+            return Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const EmptyHint('还没有钱包'),
+                  if (!readOnly) ...[
+                    const SizedBox(height: 12),
+                    FilledButton.icon(
+                      onPressed: () => showWalletEditorSheet(context, ref),
+                      icon: const Icon(Icons.add_rounded),
+                      label: const Text('新建钱包'),
+                    ),
+                  ],
+                ],
+              ),
+            );
+          }
           return ListView.separated(
             padding: const EdgeInsets.all(16),
             itemCount: wallets.length,
@@ -574,6 +769,60 @@ class WalletsPage extends ConsumerWidget {
                         ],
                       ),
                     ),
+                    if (!readOnly)
+                      PopupMenuButton<String>(
+                        tooltip: '操作',
+                        icon: Icon(Icons.more_horiz_rounded, color: c.muted),
+                        onSelected: (action) async {
+                          if (action == 'edit') {
+                            await showWalletEditorSheet(
+                              context,
+                              ref,
+                              existing: w,
+                            );
+                          } else if (action == 'delete') {
+                            final ok = await showOasisConfirm(
+                              context,
+                              '删除钱包？',
+                              '确定删除「${w.name}」吗？若仍有飞行表引用该钱包，服务端将拒绝删除。',
+                              action: '删除',
+                              danger: true,
+                            );
+                            if (!ok) return;
+                            try {
+                              await ref
+                                  .read(oasisApiProvider)
+                                  ?.deleteWallet(w.id);
+                              ref.invalidate(walletsProvider);
+                              ref.invalidate(flightSheetsProvider);
+                              if (context.mounted) {
+                                showOasisSnack(context, '钱包已删除');
+                              }
+                            } catch (e) {
+                              if (context.mounted) {
+                                showOasisSnack(
+                                  context,
+                                  '删除失败：$e',
+                                  isError: true,
+                                );
+                              }
+                            }
+                          }
+                        },
+                        itemBuilder: (_) => [
+                          const PopupMenuItem(
+                            value: 'edit',
+                            child: Text('编辑'),
+                          ),
+                          PopupMenuItem(
+                            value: 'delete',
+                            child: Text(
+                              '删除',
+                              style: TextStyle(color: c.badText),
+                            ),
+                          ),
+                        ],
+                      ),
                   ],
                 ),
               );
@@ -1103,8 +1352,51 @@ class _AlertRulesPageState extends ConsumerState<AlertRulesPage> {
   }
 }
 
-class _AboutPrivacyPage extends StatelessWidget {
-  const _AboutPrivacyPage();
+class AboutPrivacyPage extends StatefulWidget {
+  const AboutPrivacyPage({super.key});
+
+  @override
+  State<AboutPrivacyPage> createState() => _AboutPrivacyPageState();
+}
+
+class _AboutPrivacyPageState extends State<AboutPrivacyPage> {
+  String _versionLabel = 'v2.0.0 (Build 1)';
+
+  @override
+  void initState() {
+    super.initState();
+    _loadVersion();
+  }
+
+  Future<void> _loadVersion() async {
+    try {
+      if (Platform.isAndroid) {
+        final v = await AppUpdater.instance.getLocalVersion();
+        if (mounted) {
+          setState(() =>
+              _versionLabel = 'v${v.versionName} (Build ${v.buildNumber})');
+        }
+      } else if (Platform.isIOS) {
+        final v = await NativeNavBridge.instance.getAppVersion();
+        if (mounted && v != null) {
+          setState(() =>
+              _versionLabel = 'v${v.versionName} (Build ${v.buildNumber})');
+        }
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _copyPrivacyUrl() async {
+    await Clipboard.setData(const ClipboardData(text: kPrivacyPolicyUrl));
+    if (mounted) showOasisSnack(context, '已复制隐私政策链接');
+  }
+
+  Future<void> _openPrivacyUrl() async {
+    final opened = await NativeNavBridge.instance.openUrl(kPrivacyPolicyUrl);
+    if (!opened) {
+      await _copyPrivacyUrl();
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -1134,7 +1426,7 @@ class _AboutPrivacyPage extends StatelessWidget {
                         ),
                         const SizedBox(height: 2),
                         Text(
-                          '版本 2.0.0 · 远程服务器与 GPU 集群运维客户端',
+                          '版本 $_versionLabel · 远程服务器与 GPU 集群运维客户端',
                           style: TextStyle(fontSize: 12, color: c.muted),
                         ),
                       ],
@@ -1154,11 +1446,43 @@ class _AboutPrivacyPage extends StatelessWidget {
             ),
             const SectionLabel('隐私说明'),
             OasisPanel(
-              child: Text(
-                '• 会话凭据与服务器地址仅加密存储于设备系统钥匙串（Keychain / Keystore）中，仅发送至你主动配置的主控服务器。\n'
-                '• 系统推送令牌（APNs / FCM）仅用于投递矿机离线、高温与故障告警，不用于广告或跨应用追踪。\n'
-                '• 完整隐私政策请参阅项目仓库文档 docs/privacy-policy.md。',
-                style: TextStyle(fontSize: 13, color: c.text2, height: 1.6),
+              padding: EdgeInsets.zero,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Text(
+                      '• 会话凭据与服务器地址仅加密存储于设备系统钥匙串（Keychain / Keystore）中，仅发送至你主动配置的主控服务器。\n'
+                      '• 系统推送令牌（APNs / FCM）仅用于投递矿机离线、高温与故障告警，不用于广告或跨应用追踪。',
+                      style:
+                          TextStyle(fontSize: 13, color: c.text2, height: 1.6),
+                    ),
+                  ),
+                  const Divider(height: 1),
+                  ListTile(
+                    leading: Icon(Icons.open_in_new_rounded,
+                        size: 18, color: c.accent),
+                    title: const Text(
+                      '完整隐私政策',
+                      style:
+                          TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                    ),
+                    subtitle: Text(
+                      kPrivacyPolicyUrl,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: OasisTheme.monoStyle
+                          .copyWith(fontSize: 11, color: c.muted),
+                    ),
+                    trailing: IconButton(
+                      tooltip: '复制链接',
+                      icon: Icon(Icons.copy_rounded, size: 18, color: c.muted),
+                      onPressed: _copyPrivacyUrl,
+                    ),
+                    onTap: _openPrivacyUrl,
+                  ),
+                ],
               ),
             ),
           ],

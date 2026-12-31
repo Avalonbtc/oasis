@@ -2,6 +2,12 @@
 
 Copy and paste the English section below into **App Store Connect → App Review Information → Notes**. Replace the placeholder server URL and credentials with a live **read-only (`viewer` role)** demo account created on your controller before submitting.
 
+- **Public Privacy Policy URL**: `https://github.com/Avalonbtc/oasis/blob/main/docs/privacy-policy.md`
+- **Create a viewer account on controller**:
+  ```bash
+  sudo -E -u oasis /opt/oasis/current/bin/oasis-server create-viewer -username reviewer -password 'CHANGE_ME'
+  ```
+
 ---
 
 ```text

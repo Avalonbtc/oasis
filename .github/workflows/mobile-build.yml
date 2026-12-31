@@ -48,6 +48,8 @@ jobs:
         working-directory: apps/mobile
     steps:
       - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
 
       - uses: actions/setup-java@v5
         with:
@@ -135,23 +137,41 @@ jobs:
           SHA256="$(sha256sum "${ASSET_DIR}/${ASSET_NAME}" | awk '{print $1}')"
           SIZE_BYTES="$(wc -c < "${ASSET_DIR}/${ASSET_NAME}" | tr -d ' ')"
           echo "${SHA256}  ${ASSET_NAME}" > "${ASSET_DIR}/${ASSET_NAME}.sha256"
-          cat <<EOF > "${ASSET_DIR}/oasis-android-manifest.json"
-          {
-            "tag": "${TAG_NAME}",
-            "version": "${APP_VERSION}",
-            "build_number": ${BUILD_NUM},
-            "sha256": "${SHA256}",
-            "size_bytes": ${SIZE_BYTES},
-            "asset_name": "${ASSET_NAME}"
-          }
-          EOF
-          NOTES="${RELEASE_NOTES_INPUT:-Oasis Android v${APP_VERSION} (Build ${BUILD_NUM})}"
+          PUBLISHED_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          if [ -n "$RELEASE_NOTES_INPUT" ]; then
+            NOTES="$RELEASE_NOTES_INPUT"
+          else
+            PREV_TAG="$(git tag --list 'mobile-v*' --sort=-creatordate | grep -vxF "$TAG_NAME" | head -n 1 || true)"
+            if [ -n "$PREV_TAG" ]; then
+              NOTES="$(git log "${PREV_TAG}..HEAD" --pretty=format:"- %s" -n 12 || true)"
+            else
+              NOTES="$(git log -n 8 --pretty=format:"- %s" || true)"
+            fi
+            if [ -z "$NOTES" ]; then
+              NOTES="Oasis Android v${APP_VERSION} (Build ${BUILD_NUM})"
+            fi
+          fi
+          export TAG_NAME APP_VERSION BUILD_NUM SHA256 SIZE_BYTES ASSET_NAME NOTES PUBLISHED_AT
+          python3 - <<'PY' > "${ASSET_DIR}/oasis-android-manifest.json"
+          import json, os
+          print(json.dumps({
+              "tag": os.environ["TAG_NAME"],
+              "version": os.environ["APP_VERSION"],
+              "build_number": int(os.environ["BUILD_NUM"]),
+              "sha256": os.environ["SHA256"],
+              "size_bytes": int(os.environ["SIZE_BYTES"]),
+              "asset_name": os.environ["ASSET_NAME"],
+              "changelog": os.environ["NOTES"].strip(),
+              "published_at": os.environ["PUBLISHED_AT"],
+          }, ensure_ascii=False, indent=2))
+          PY
           if gh release view "$TAG_NAME" >/dev/null 2>&1; then
             gh release upload "$TAG_NAME" \
               "${ASSET_DIR}/${ASSET_NAME}" \
               "${ASSET_DIR}/${ASSET_NAME}.sha256" \
               "${ASSET_DIR}/oasis-android-manifest.json" \
               --clobber
+            gh release edit "$TAG_NAME" --notes "$NOTES"
           else
             gh release create "$TAG_NAME" \
               "${ASSET_DIR}/${ASSET_NAME}" \
@@ -178,6 +198,8 @@ jobs:
         working-directory: apps/mobile
     steps:
       - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
 
       - name: Verify Xcode & iOS SDK
         run: |

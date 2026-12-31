@@ -469,6 +469,57 @@
         ],
         "type": "object"
       },
+      "BootstrapOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/schemas/BootstrapOutputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "farms": {
+            "items": {
+              "$ref": "#/components/schemas/FarmView"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "machines": {
+            "items": {
+              "$ref": "#/components/schemas/MachineView"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "online_count": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "total_count": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "user": {
+            "$ref": "#/components/schemas/UserStruct"
+          }
+        },
+        "required": [
+          "user",
+          "farms",
+          "machines",
+          "online_count",
+          "total_count"
+        ],
+        "type": "object"
+      },
       "BootstrapResult": {
         "additionalProperties": false,
         "properties": {
@@ -512,6 +563,54 @@
             "type": "boolean"
           }
         },
+        "type": "object"
+      },
+      "ChannelStatus": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/schemas/ChannelStatus.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "apns_bundle_id": {
+            "type": "string"
+          },
+          "apns_configured": {
+            "type": "boolean"
+          },
+          "fcm_configured": {
+            "type": "boolean"
+          },
+          "fcm_project_id": {
+            "type": "string"
+          },
+          "proxy_configured": {
+            "type": "boolean"
+          },
+          "registered_devices": {
+            "items": {
+              "$ref": "#/components/schemas/RegisteredPushDevice"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "relay_configured": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "apns_configured",
+          "fcm_configured",
+          "proxy_configured",
+          "registered_devices"
+        ],
         "type": "object"
       },
       "CoinDTO": {
@@ -1177,6 +1276,132 @@
           "currency",
           "created_at",
           "updated_at"
+        ],
+        "type": "object"
+      },
+      "FleetHistoryBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/schemas/FleetHistoryBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "algorithm": {
+            "type": "string"
+          },
+          "avg_hs": {
+            "format": "double",
+            "type": "number"
+          },
+          "coin": {
+            "type": "string"
+          },
+          "coins": {
+            "items": {
+              "$ref": "#/components/schemas/FleetHistoryCoin"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "current_hs": {
+            "format": "double",
+            "type": "number"
+          },
+          "delta_pct": {
+            "format": "double",
+            "type": "number"
+          },
+          "hours": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "max_hs": {
+            "format": "double",
+            "type": "number"
+          },
+          "min_hs": {
+            "format": "double",
+            "type": "number"
+          },
+          "points": {
+            "items": {
+              "$ref": "#/components/schemas/FleetHistoryPoint"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "hours",
+          "coin",
+          "current_hs",
+          "avg_hs",
+          "min_hs",
+          "max_hs",
+          "delta_pct",
+          "coins",
+          "points"
+        ],
+        "type": "object"
+      },
+      "FleetHistoryCoin": {
+        "additionalProperties": false,
+        "properties": {
+          "algorithm": {
+            "type": "string"
+          },
+          "coin": {
+            "type": "string"
+          },
+          "current_hs": {
+            "format": "double",
+            "type": "number"
+          },
+          "is_gpu": {
+            "type": "boolean"
+          },
+          "rigs": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "coin",
+          "current_hs",
+          "rigs",
+          "is_gpu"
+        ],
+        "type": "object"
+      },
+      "FleetHistoryPoint": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "hs": {
+            "format": "double",
+            "type": "number"
+          },
+          "rigs": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "at",
+          "hs",
+          "rigs"
         ],
         "type": "object"
       },
@@ -2128,6 +2353,9 @@
           "device_session_id": {
             "type": "string"
           },
+          "role": {
+            "type": "string"
+          },
           "user_id": {
             "type": "string"
           },
@@ -2138,6 +2366,7 @@
         "required": [
           "user_id",
           "username",
+          "role",
           "auth_kind"
         ],
         "type": "object"
@@ -2455,6 +2684,26 @@
         },
         "required": [
           "results"
+        ],
+        "type": "object"
+      },
+      "RegisteredPushDevice": {
+        "additionalProperties": false,
+        "properties": {
+          "apns_sandbox": {
+            "type": "boolean"
+          },
+          "platform": {
+            "type": "string"
+          },
+          "token_prefix": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "platform",
+          "apns_sandbox",
+          "token_prefix"
         ],
         "type": "object"
       },
@@ -3047,6 +3296,9 @@
           "id": {
             "type": "string"
           },
+          "role": {
+            "type": "string"
+          },
           "username": {
             "type": "string"
           }
@@ -3055,6 +3307,25 @@
           "id",
           "username",
           "created_at"
+        ],
+        "type": "object"
+      },
+      "UserStruct": {
+        "additionalProperties": false,
+        "properties": {
+          "csrf_token": {
+            "type": "string"
+          },
+          "user_id": {
+            "type": "string"
+          },
+          "username": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_id",
+          "username"
         ],
         "type": "object"
       },
@@ -3302,6 +3573,45 @@
         "summary": "List supported miner adapters",
         "tags": [
           "flights"
+        ]
+      }
+    },
+    "/api/v1/alerts/channels": {
+      "get": {
+        "operationId": "get-alert-channels",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChannelStatus"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Get APNs/FCM cloud push configuration status and registered devices",
+        "tags": [
+          "alerts"
         ]
       }
     },
@@ -3617,6 +3927,35 @@
         ]
       }
     },
+    "/api/v1/auth/device/logout": {
+      "post": {
+        "operationId": "device-logout",
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Revoke the current mobile / PWA device session",
+        "tags": [
+          "auth-device"
+        ]
+      }
+    },
     "/api/v1/auth/device/refresh": {
       "post": {
         "operationId": "device-refresh",
@@ -3853,7 +4192,14 @@
         ],
         "responses": {
           "204": {
-            "description": "No Content"
+            "description": "No Content",
+            "headers": {
+              "Set-Cookie": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "default": {
             "content": {
@@ -3913,6 +4259,45 @@
         "summary": "Get current authenticated identity",
         "tags": [
           "auth"
+        ]
+      }
+    },
+    "/api/v1/bootstrap": {
+      "get": {
+        "operationId": "get-bootstrap",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BootstrapOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Combined initial session, farms, and fleet telemetry in a single round-trip",
+        "tags": [
+          "telemetry"
         ]
       }
     },
@@ -6591,6 +6976,87 @@
           }
         ],
         "summary": "Get fleet telemetry including machine_status and sensor_count",
+        "tags": [
+          "telemetry"
+        ]
+      }
+    },
+    "/api/v1/telemetry/history": {
+      "get": {
+        "operationId": "get-fleet-history",
+        "parameters": [
+          {
+            "explode": false,
+            "in": "query",
+            "name": "farm_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "coin",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "hours",
+            "schema": {
+              "default": 24,
+              "format": "int64",
+              "maximum": 168,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 96,
+              "format": "int64",
+              "maximum": 240,
+              "minimum": 10,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FleetHistoryBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Get aggregated multi-coin historical hashrate curve for a farm",
         "tags": [
           "telemetry"
         ]

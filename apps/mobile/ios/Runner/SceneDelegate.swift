@@ -27,7 +27,7 @@ final class OasisRootContainerViewController: UIViewController {
 
   override func viewDidLoad() {
     super.viewDidLoad()
-    view.backgroundColor = OasisNativeShellCoordinator.obsidianBg
+    view.backgroundColor = OasisNativeShellCoordinator.adaptiveBg
 
     // Child 0: permanent full-bleed FlutterViewController.
     addChild(flutterVC)
@@ -394,6 +394,25 @@ final class OasisNativeShellCoordinator: NSObject, UITabBarControllerDelegate, U
         let depth = max(0, (call.arguments as? Int) ?? 0)
         self.syncNavDepth(depth)
         result(nil)
+      case "getAppVersion":
+        let info = Bundle.main.infoDictionary
+        let versionName = (info?["CFBundleShortVersionString"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let buildRaw = (info?["CFBundleVersion"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let buildCode = Int(buildRaw ?? "") ?? 1
+        result([
+          "versionName": (versionName?.isEmpty == false ? versionName! : "2.0.0"),
+          "versionCode": max(1, buildCode),
+        ])
+      case "openUrl":
+        guard let raw = call.arguments as? String,
+              let url = URL(string: raw),
+              url.scheme?.lowercased() == "https" else {
+          result(false)
+          return
+        }
+        UIApplication.shared.open(url, options: [:]) { ok in
+          result(ok)
+        }
       default:
         result(FlutterMethodNotImplemented)
       }

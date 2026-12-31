@@ -10,6 +10,7 @@ import '../../widgets/oasis_glass_motion.dart';
 import '../../widgets/oasis_ui.dart';
 import '../fleet/batch_sheet.dart';
 import '../settings/more_page.dart';
+import 'flight_sheet_editor.dart';
 
 class FlightsPage extends ConsumerWidget {
   const FlightsPage({super.key});
@@ -28,6 +29,13 @@ class FlightsPage extends ConsumerWidget {
       appBar: AppBar(
         title: const Text('飞行表'),
         actions: [
+          if (!readOnly)
+            IconButton(
+              tooltip: '新建飞行表',
+              onPressed: () =>
+                  pushOasisPage(context, const FlightSheetEditorPage()),
+              icon: const Icon(Icons.add_rounded),
+            ),
           IconButton(
             tooltip: '钱包',
             onPressed: () => pushOasisPage(context, const WalletsPage()),
@@ -49,9 +57,27 @@ class FlightsPage extends ConsumerWidget {
             EmptyHint('读取飞行表失败：$e', icon: Icons.cloud_off_outlined),
         data: (sheets) {
           if (sheets.isEmpty) {
-            return const EmptyHint(
-              '还没有飞行表\n请在 Web 管理端创建飞行表后下拉刷新。',
-              icon: Icons.rocket_launch_outlined,
+            return Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const EmptyHint(
+                    '还没有飞行表\n可直接点击下方按钮创建，或在 Web 管理端创建后下拉刷新。',
+                    icon: Icons.rocket_launch_outlined,
+                  ),
+                  if (!readOnly) ...[
+                    const SizedBox(height: 12),
+                    FilledButton.icon(
+                      onPressed: () => pushOasisPage(
+                        context,
+                        const FlightSheetEditorPage(),
+                      ),
+                      icon: const Icon(Icons.add_rounded),
+                      label: const Text('新建飞行表'),
+                    ),
+                  ],
+                ],
+              ),
             );
           }
           final bottomPad = OasisResponsive.bottomScrollPadding(context);
@@ -113,6 +139,70 @@ class FlightsPage extends ConsumerWidget {
                           ],
                         ),
                       ),
+                      if (!readOnly)
+                        PopupMenuButton<String>(
+                          tooltip: '操作',
+                          icon: Icon(Icons.more_horiz_rounded, color: c.muted),
+                          onSelected: (action) async {
+                            if (action == 'edit') {
+                              await pushOasisPage(
+                                context,
+                                FlightSheetEditorPage(existing: s),
+                              );
+                            } else if (action == 'duplicate') {
+                              await pushOasisPage(
+                                context,
+                                FlightSheetEditorPage(
+                                  existing: s,
+                                  duplicate: true,
+                                ),
+                              );
+                            } else if (action == 'delete') {
+                              final ok = await showOasisConfirm(
+                                context,
+                                '删除飞行表？',
+                                '确定删除「${s.name}」吗？删除后无法恢复。',
+                                action: '删除',
+                                danger: true,
+                              );
+                              if (!ok) return;
+                              try {
+                                await ref
+                                    .read(oasisApiProvider)
+                                    ?.deleteFlightSheet(s.id);
+                                ref.invalidate(flightSheetsProvider);
+                                if (context.mounted) {
+                                  showOasisSnack(context, '飞行表已删除');
+                                }
+                              } catch (e) {
+                                if (context.mounted) {
+                                  showOasisSnack(
+                                    context,
+                                    '删除失败：$e',
+                                    isError: true,
+                                  );
+                                }
+                              }
+                            }
+                          },
+                          itemBuilder: (_) => [
+                            const PopupMenuItem(
+                              value: 'edit',
+                              child: Text('编辑'),
+                            ),
+                            const PopupMenuItem(
+                              value: 'duplicate',
+                              child: Text('复制新建'),
+                            ),
+                            PopupMenuItem(
+                              value: 'delete',
+                              child: Text(
+                                '删除',
+                                style: TextStyle(color: c.badText),
+                              ),
+                            ),
+                          ],
+                        ),
                     ],
                   ),
                   const SizedBox(height: 10),

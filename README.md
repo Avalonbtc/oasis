@@ -23,7 +23,8 @@
   - **事件驱动任务调度**（空闲 `job_targets` 0 轮询扫描）+ 异步提交批量写入（`synchronous_commit = off`）。
   - **小时级压缩块存储 `metric_blocks`**（gzip 紧凑元组 + `EXTERNAL` + BRIN 索引 + 滚动分区自动回收），长期运行体积保持轻量。
 - **实时终端与日志**：复用 Agent WSS 的**二进制帧 WebSocket PTY 终端**（支持多机同步广播输入与 SSH 兜底），以及断线/升级后保留的实例实时日志。
-- **双端移动端与告警推送**：Flutter iOS/Android 应用，支持 TOFU 证书指纹锁定、长效滑动会话（跨 Isolate 排他文件锁防刷新竞态）、APNs / FCM 云推送与 Android 前台常驻监控兜底。
+- **多币种全矿场历史曲线**：新增 `GET /api/v1/telemetry/history`（直接聚合既有 `metric_blocks`，零额外磁盘占用，带 `30s TTL + singleflight` 缓存），Web 与移动端总览均支持 `1H / 6H / 24H / 7D` 交互曲线与多币种（如 CPU `XMR` + GPU `PRL`）自动分段切换。
+- **双端移动端与告警推送**：Flutter iOS/Android 瑞士极简奢华风设计（默认跟随系统浅/深色主题与自适应启动页，纯总览看板、GPU 细线表、完整**钱包与飞行表新建/编辑/删除** CRUD、iOS 仅支持 iPhone 并合规适配 App Store 审核），支持 TOFU 证书指纹锁定、长效滑动会话（跨 Isolate 排他文件锁防刷新竞态）、只读 `viewer` 角色隔离、APNs / FCM 云推送、Android 前台常驻监控兜底，以及基于 GitHub Releases + Cloudflare Worker 的 **Android 在线自动更新**（含自动变更日志与 SHA-256 校验）。
 - **安全设计**：Argon2id 密码哈希、AES-GCM 凭证分域加密（AAD 绑定）、Web HttpOnly Cookie + CSRF 防护、WebSocket Origin 校验、Refresh Token 重放检测吊销、可信代理 `X-Forwarded-For` 限流。
 - **内置 MCP 接口**：提供 `/mcp` Streamable HTTP 端点（`oat_` Bearer API Token 鉴权）。
 
@@ -48,7 +49,7 @@
 │   ├── maintenance/     # 分区维护、5m 聚合、BMC 变化阈值采集
 │   ├── notify/          # 告警防抖/聚合引擎与 APNs / FCM 推送
 │   ├── schedules/       # Cron 定时任务服务（带内存缓存）
-│   ├── store/           # PostgreSQL 连接池、迁移（0001–0013）、sqlc 查询、metric_blocks 编解码
+│   ├── store/           # PostgreSQL 连接池、迁移（0001–0015）、sqlc 查询、metric_blocks 编解码
 │   ├── stream/          # SSE 实时广播 Hub
 │   └── vault/           # Argon2id、AES-GCM、安全随机令牌工具
 ├── pkg/protocol/        # Server <-> Agent 通信协议与二进制 PTY 帧编解码
@@ -97,6 +98,8 @@ sudo bash deploy/install.sh
 set -a; source /etc/oasis/server.env; set +a
 sudo -E -u oasis /opt/oasis/current/bin/oasis-server migrate
 sudo -E -u oasis /opt/oasis/current/bin/oasis-server create-admin -username admin -password 'CHANGE_ME'
+# 可选：创建只读监控 / App Store 审核账号（viewer 角色，服务端 403 拦截所有写操作/终端/Token/MCP）
+sudo -E -u oasis /opt/oasis/current/bin/oasis-server create-viewer -username reviewer -password 'CHANGE_ME'
 sudo systemctl enable --now oasis-server.service
 ```
 
@@ -153,12 +156,14 @@ npm test
 npm run build
 ```
 
-移动端打包可通过 GitHub Actions 手动触发 `.github/workflows/mobile-build.yml`（支持 Android APK/AAB、iOS 未签名 IPA 及配置 Secrets 后的签名 TestFlight 上传）。
+移动端打包可通过 GitHub Actions 手动触发 `.github/workflows/mobile-build.yml`（支持 Android `arm64-v8a` 直装 Release APK 自动生成变更日志与 manifest、iOS 仅 iPhone 签名 IPA 及配置 Secrets 后的 TestFlight 上传）。
 
 ---
 
 ## 更多文档
 
 - 架构与设计说明：[docs/architecture-and-plan.md](docs/architecture-and-plan.md)
+- 隐私政策（中英文）：[docs/privacy-policy.md](docs/privacy-policy.md)
+- App Store 审核备注模板：[docs/app-store-review-notes.md](docs/app-store-review-notes.md)
 - 品牌图标资源说明：[docs/oasis-brand/README.md](docs/oasis-brand/README.md)
 - OpenAPI 规范：[openapi.json](openapi.json)
