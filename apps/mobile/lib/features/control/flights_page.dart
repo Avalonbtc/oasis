@@ -22,6 +22,7 @@ class FlightsPage extends ConsumerWidget {
         ref.watch(walletsProvider).valueOrNull ?? const <WalletModel>[];
     final walletById = {for (final w in wallets) w.id: w};
     final inUse = ref.watch(flightSheetUsageProvider);
+    final readOnly = ref.watch(isReadOnlyProvider);
 
     return Scaffold(
       appBar: AppBar(
@@ -135,30 +136,32 @@ class FlightsPage extends ConsumerWidget {
                   SizedBox(
                     width: double.infinity,
                     child: FilledButton(
-                      onPressed: () async {
-                        final rows = ref.read(derivedFleetProvider);
-                        final picked = await pickMachinesSheet(
-                          context,
-                          rows,
-                          title: '应用「${s.name}」到',
-                          actionLabel: (n) => '应用到 $n 台（矿工会重启）',
-                        );
-                        if (picked == null ||
-                            picked.isEmpty ||
-                            !context.mounted) {
-                          return;
-                        }
-                        await dispatchOasisJob(
-                          context,
-                          ref,
-                          kind: 'apply',
-                          action: {'sheet_id': s.id},
-                          targets: picked,
-                          successLabel:
-                              '已提交：应用「${s.name}」· ${picked.length} 台',
-                        );
-                      },
-                      child: const Text('应用到矿机'),
+                      onPressed: readOnly
+                          ? null
+                          : () async {
+                              final rows = ref.read(derivedFleetProvider);
+                              final picked = await pickMachinesSheet(
+                                context,
+                                rows,
+                                title: '应用「${s.name}」到',
+                                actionLabel: (n) => '应用到 $n 台（矿工会重启）',
+                              );
+                              if (picked == null ||
+                                  picked.isEmpty ||
+                                  !context.mounted) {
+                                return;
+                              }
+                              await dispatchOasisJob(
+                                context,
+                                ref,
+                                kind: 'apply',
+                                action: {'sheet_id': s.id},
+                                targets: picked,
+                                successLabel:
+                                    '已提交：应用「${s.name}」· ${picked.length} 台',
+                              );
+                            },
+                      child: Text(readOnly ? '只读账号无法下发飞行表' : '应用到矿机'),
                     ),
                   ),
                 ],

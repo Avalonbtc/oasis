@@ -7,6 +7,7 @@ class DeviceTokens {
   final DateTime accessExpiresAt;
   final String refreshToken;
   final DateTime refreshExpiresAt;
+  final String role;
 
   const DeviceTokens({
     required this.deviceSessionId,
@@ -14,17 +15,23 @@ class DeviceTokens {
     required this.accessExpiresAt,
     required this.refreshToken,
     required this.refreshExpiresAt,
+    this.role = 'admin',
   });
 
-  factory DeviceTokens.fromJson(Map<String, dynamic> json) => DeviceTokens(
-        deviceSessionId: (json['device_session_id'] as String?) ?? '',
-        accessToken: (json['access_token'] as String?) ?? '',
-        accessExpiresAt: DateTime.tryParse('${json['access_expires_at']}') ??
-            DateTime.now().toUtc(),
-        refreshToken: (json['refresh_token'] as String?) ?? '',
-        refreshExpiresAt: DateTime.tryParse('${json['refresh_expires_at']}') ??
-            DateTime.now().toUtc(),
-      );
+  factory DeviceTokens.fromJson(Map<String, dynamic> json) {
+    final user = json['user'] as Map<String, dynamic>?;
+    final rawRole = (user?['role'] as String?)?.trim().toLowerCase();
+    return DeviceTokens(
+      deviceSessionId: (json['device_session_id'] as String?) ?? '',
+      accessToken: (json['access_token'] as String?) ?? '',
+      accessExpiresAt: DateTime.tryParse('${json['access_expires_at']}') ??
+          DateTime.now().toUtc(),
+      refreshToken: (json['refresh_token'] as String?) ?? '',
+      refreshExpiresAt: DateTime.tryParse('${json['refresh_expires_at']}') ??
+          DateTime.now().toUtc(),
+      role: (rawRole != null && rawRole.isNotEmpty) ? rawRole : 'admin',
+    );
+  }
 }
 
 class FarmModel {
@@ -685,6 +692,13 @@ class OasisApiClient {
 
   Future<void> deviceLogout() async {
     await dio.post('/api/v1/auth/device/logout');
+  }
+
+  Future<String> getCurrentRole() async {
+    final res = await dio.get('/api/v1/auth/me');
+    final body = res.data as Map<String, dynamic>?;
+    final raw = (body?['role'] as String?)?.trim().toLowerCase();
+    return (raw != null && raw.isNotEmpty) ? raw : 'admin';
   }
 
   Future<void> upsertPushToken({

@@ -68,22 +68,26 @@ class _AlertsPageState extends ConsumerState<AlertsPage> {
     final channels = ref.watch(alertChannelsProvider).valueOrNull;
     final sseOnline = ref.watch(sseConnectedProvider);
     final monitorOn = OasisBackgroundMonitor.running;
+    final readOnly = ref.watch(isReadOnlyProvider);
 
     return Scaffold(
       appBar: AppBar(
         title: const Text('通知'),
-        actions: [
-          IconButton(
-            tooltip: '测试推送',
-            onPressed: _sendingServerTest ? null : _sendServerTest,
-            icon: const Icon(Icons.notifications_active_outlined),
-          ),
-          IconButton(
-            tooltip: '告警规则',
-            onPressed: () => pushOasisPage(context, const AlertRulesPage()),
-            icon: const Icon(Icons.tune_rounded),
-          ),
-        ],
+        actions: readOnly
+            ? null
+            : [
+                IconButton(
+                  tooltip: '测试推送',
+                  onPressed: _sendingServerTest ? null : _sendServerTest,
+                  icon: const Icon(Icons.notifications_active_outlined),
+                ),
+                IconButton(
+                  tooltip: '告警规则',
+                  onPressed: () =>
+                      pushOasisPage(context, const AlertRulesPage()),
+                  icon: const Icon(Icons.tune_rounded),
+                ),
+              ],
       ),
       body: deliveriesAsync.when(
         loading: () => const Center(child: CircularProgressIndicator()),
@@ -166,15 +170,18 @@ class _AlertsPageState extends ConsumerState<AlertsPage> {
                       const SizedBox(height: 10),
                       Row(
                         children: [
-                          Expanded(
-                            child: OutlinedButton.icon(
-                              onPressed:
-                                  _sendingServerTest ? null : _sendServerTest,
-                              icon: const Icon(Icons.bolt_rounded, size: 16),
-                              label: const Text('服务端测试'),
+                          if (!readOnly) ...[
+                            Expanded(
+                              child: OutlinedButton.icon(
+                                onPressed: _sendingServerTest
+                                    ? null
+                                    : _sendServerTest,
+                                icon: const Icon(Icons.bolt_rounded, size: 16),
+                                label: const Text('服务端测试'),
+                              ),
                             ),
-                          ),
-                          const SizedBox(width: 8),
+                            const SizedBox(width: 8),
+                          ],
                           Expanded(
                             child: OutlinedButton.icon(
                               onPressed: _sendSystemShadeTest,

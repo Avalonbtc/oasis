@@ -1291,6 +1291,40 @@ void main() {
       expect(PushService.instance.markSeen(androidRow.dedupId), isFalse);
     });
   });
+
+  group('App Store viewer read-only role handling', () {
+    test('DeviceTokens parses user.role and ServerProfile.isReadOnly gates viewer', () {
+      final viewerTok = DeviceTokens.fromJson({
+        'device_session_id': 'sess-1',
+        'access_token': 'acc',
+        'access_expires_at': '2027-01-01T00:00:00Z',
+        'refresh_token': 'ref',
+        'refresh_expires_at': '2027-02-01T00:00:00Z',
+        'user': {'role': 'viewer'},
+      });
+      expect(viewerTok.role, 'viewer');
+
+      final adminTok = DeviceTokens.fromJson({
+        'device_session_id': 'sess-2',
+        'access_token': 'acc2',
+        'access_expires_at': '2027-01-01T00:00:00Z',
+        'refresh_token': 'ref2',
+        'refresh_expires_at': '2027-02-01T00:00:00Z',
+      });
+      expect(adminTok.role, 'admin');
+
+      final profile = ServerProfile(
+        id: 'srv-1',
+        name: 'Review Server',
+        baseUrl: 'https://example.com',
+        role: viewerTok.role,
+      );
+      expect(profile.isReadOnly, isTrue);
+      final restored = ServerProfile.fromJson(profile.toJson());
+      expect(restored.isReadOnly, isTrue);
+      expect(profile.copyWith(role: 'admin').isReadOnly, isFalse);
+    });
+  });
 }
 
 class _StatefulShellHost extends StatefulWidget {

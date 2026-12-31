@@ -46,6 +46,7 @@ class ServerProfile {
   final String? tlsPinSha256;
   final String? accessToken;
   final String? refreshToken;
+  final String role;
 
   const ServerProfile({
     required this.id,
@@ -54,7 +55,10 @@ class ServerProfile {
     this.tlsPinSha256,
     this.accessToken,
     this.refreshToken,
+    this.role = 'admin',
   });
+
+  bool get isReadOnly => role.toLowerCase() == 'viewer';
 
   ServerProfile copyWith({
     String? name,
@@ -62,6 +66,7 @@ class ServerProfile {
     String? tlsPinSha256,
     String? accessToken,
     String? refreshToken,
+    String? role,
   }) =>
       ServerProfile(
         id: id,
@@ -70,6 +75,7 @@ class ServerProfile {
         tlsPinSha256: tlsPinSha256 ?? this.tlsPinSha256,
         accessToken: accessToken ?? this.accessToken,
         refreshToken: refreshToken ?? this.refreshToken,
+        role: role ?? this.role,
       );
 
   Map<String, dynamic> toJson() => {
@@ -79,6 +85,7 @@ class ServerProfile {
         'tls_pin_sha256': tlsPinSha256,
         'access_token': accessToken,
         'refresh_token': refreshToken,
+        'role': role,
       };
 
   factory ServerProfile.fromJson(Map<String, dynamic> json) => ServerProfile(
@@ -88,6 +95,9 @@ class ServerProfile {
         tlsPinSha256: json['tls_pin_sha256'] as String?,
         accessToken: json['access_token'] as String?,
         refreshToken: json['refresh_token'] as String?,
+        role: (json['role'] as String?)?.trim().isNotEmpty == true
+            ? (json['role'] as String).trim().toLowerCase()
+            : 'admin',
       );
 }
 

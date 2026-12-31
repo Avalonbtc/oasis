@@ -78,6 +78,7 @@ class _MachineDetailPageState extends ConsumerState<MachineDetailPage>
 
     final row = deriveMachine(m, now);
     final look = machineLook(c, row);
+    final readOnly = ref.watch(isReadOnlyProvider);
     void refreshAll() {
       ref.invalidate(machineDetailProvider(widget.machineId));
       ref.invalidate(machineMessagesProvider(widget.machineId));
@@ -86,16 +87,18 @@ class _MachineDetailPageState extends ConsumerState<MachineDetailPage>
     }
 
     final actionButtons = <Widget>[
-      IconButton(
-        tooltip: '终端',
-        onPressed: () => _openTerminal(row),
-        icon: const Icon(Icons.terminal_rounded),
-      ),
-      IconButton(
-        tooltip: '操作',
-        onPressed: () => showBatchActionSheet(context, ref, [row]),
-        icon: Icon(Icons.bolt_rounded, color: c.accent),
-      ),
+      if (!readOnly) ...[
+        IconButton(
+          tooltip: '终端',
+          onPressed: () => _openTerminal(row),
+          icon: const Icon(Icons.terminal_rounded),
+        ),
+        IconButton(
+          tooltip: '操作',
+          onPressed: () => showBatchActionSheet(context, ref, [row]),
+          icon: Icon(Icons.bolt_rounded, color: c.accent),
+        ),
+      ],
       IconButton(
         tooltip: '刷新',
         onPressed: refreshAll,
@@ -606,6 +609,7 @@ class _MinersTabState extends ConsumerState<_MinersTab>
   Widget build(BuildContext context) {
     super.build(context);
     final c = context.c;
+    final readOnly = ref.watch(isReadOnlyProvider);
     final list = (widget.row.raw.mining ?? const [])
         .whereType<Map<String, dynamic>>()
         .toList();
@@ -716,41 +720,43 @@ class _MinersTabState extends ConsumerState<_MinersTab>
                   const SizedBox(height: 12),
                   Row(
                     children: [
-                      Expanded(
-                        child: OutlinedButton(
-                          onPressed: () => dispatchOasisJob(
-                            context,
-                            ref,
-                            kind: 'miner',
-                            action: {
-                              'action': alive ? 'stop' : 'start',
-                              'instance': name,
-                            },
-                            targets: [widget.row],
-                            successLabel:
-                                '已提交：${alive ? '停止' : '启动'} $name',
+                      if (!readOnly) ...[
+                        Expanded(
+                          child: OutlinedButton(
+                            onPressed: () => dispatchOasisJob(
+                              context,
+                              ref,
+                              kind: 'miner',
+                              action: {
+                                'action': alive ? 'stop' : 'start',
+                                'instance': name,
+                              },
+                              targets: [widget.row],
+                              successLabel:
+                                  '已提交：${alive ? '停止' : '启动'} $name',
+                            ),
+                            child: Text(alive ? '停止' : '启动'),
                           ),
-                          child: Text(alive ? '停止' : '启动'),
                         ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: OutlinedButton(
-                          onPressed: () => dispatchOasisJob(
-                            context,
-                            ref,
-                            kind: 'miner',
-                            action: {
-                              'action': 'restart',
-                              'instance': name,
-                            },
-                            targets: [widget.row],
-                            successLabel: '已提交：重启 $name',
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: OutlinedButton(
+                            onPressed: () => dispatchOasisJob(
+                              context,
+                              ref,
+                              kind: 'miner',
+                              action: {
+                                'action': 'restart',
+                                'instance': name,
+                              },
+                              targets: [widget.row],
+                              successLabel: '已提交：重启 $name',
+                            ),
+                            child: const Text('重启'),
                           ),
-                          child: const Text('重启'),
                         ),
-                      ),
-                      const SizedBox(width: 8),
+                        const SizedBox(width: 8),
+                      ],
                       Expanded(
                         child: OutlinedButton(
                           onPressed: () => _loadLog(name),
@@ -759,14 +765,15 @@ class _MinersTabState extends ConsumerState<_MinersTab>
                       ),
                     ],
                   ),
-                  Align(
-                    alignment: Alignment.centerRight,
-                    child: TextButton.icon(
-                      onPressed: widget.onOpenTerminal,
-                      icon: const Icon(Icons.terminal_rounded, size: 18),
-                      label: const Text('交互终端'),
+                  if (!readOnly)
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: TextButton.icon(
+                        onPressed: widget.onOpenTerminal,
+                        icon: const Icon(Icons.terminal_rounded, size: 18),
+                        label: const Text('交互终端'),
+                      ),
                     ),
-                  ),
                 ],
               ),
             );
@@ -1006,11 +1013,22 @@ class _OverclockTabState extends ConsumerState<_OverclockTab>
     super.build(context);
     _initFields();
     final c = context.c;
+    final readOnly = ref.watch(isReadOnlyProvider);
     final tplAsync = ref.watch(ocTemplatesProvider(widget.row.farmId));
 
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
+        if (readOnly) ...[
+          NoticeBox(
+            '当前为只读账号，仅支持查看超频与温控配置，不支持修改或下发。',
+            fg: c.blueText,
+            bg: c.blueBg,
+            border: c.isDark ? const Color(0xFF26405C) : c.blue,
+            icon: Icons.visibility_outlined,
+          ),
+          const SizedBox(height: 8),
+        ],
         const SectionLabel('超频模板快捷应用'),
         tplAsync.when(
           loading: () => const OasisPanel(
@@ -1035,13 +1053,13 @@ class _OverclockTabState extends ConsumerState<_OverclockTab>
                                   style: TextStyle(fontSize: 12, color: c.muted))
                               : null,
                           trailing: TextButton(
-                            onPressed: _savingOc
+                            onPressed: (readOnly || _savingOc)
                                 ? null
                                 : () => _applyOc(
                                       templateId: templates[i].id,
                                       cfg: templates[i].config,
                                     ),
-                            child: const Text('应用'),
+                            child: Text(readOnly ? '只读' : '应用'),
                           ),
                         ),
                       ],
@@ -1092,8 +1110,8 @@ class _OverclockTabState extends ConsumerState<_OverclockTab>
               SizedBox(
                 width: double.infinity,
                 child: FilledButton(
-                  onPressed: _savingOc ? null : _applyOc,
-                  child: const Text('应用超频'),
+                  onPressed: (readOnly || _savingOc) ? null : _applyOc,
+                  child: Text(readOnly ? '只读账号无法修改超频' : '应用超频'),
                 ),
               ),
             ],
@@ -1109,10 +1127,12 @@ class _OverclockTabState extends ConsumerState<_OverclockTab>
                 subtitle: Text('按目标核心温度自动调整风扇转速',
                     style: TextStyle(fontSize: 12, color: c.muted)),
                 value: _afEnabled,
-                onChanged: (v) => setState(() {
-                  _afEnabled = v;
-                  _dirty = true;
-                }),
+                onChanged: readOnly
+                    ? null
+                    : (v) => setState(() {
+                          _afEnabled = v;
+                          _dirty = true;
+                        }),
               ),
               const SizedBox(height: 8),
               Row(
@@ -1149,8 +1169,8 @@ class _OverclockTabState extends ConsumerState<_OverclockTab>
               SizedBox(
                 width: double.infinity,
                 child: OutlinedButton(
-                  onPressed: _savingAf ? null : _saveAutofan,
-                  child: const Text('保存 AutoFan 设置'),
+                  onPressed: (readOnly || _savingAf) ? null : _saveAutofan,
+                  child: Text(readOnly ? '只读账号无法修改温控' : '保存 AutoFan 设置'),
                 ),
               ),
             ],
@@ -1439,6 +1459,7 @@ class _BmcTab extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final c = context.c;
+    final readOnly = ref.watch(isReadOnlyProvider);
     if (!row.hasBmc) {
       return const EmptyHint(
         '这台矿机尚未配置 BMC（IPMI / Redfish）。\n在 Web 管理端的矿机设置中添加带外管理参数后可查看传感器、BIOS 与远程开关机。',
@@ -1493,12 +1514,14 @@ class _BmcTab extends ConsumerWidget {
               ],
             ),
           ),
-          const SizedBox(height: 12),
-          OutlinedButton.icon(
-            onPressed: () => showBatchActionSheet(context, ref, [row]),
-            icon: Icon(Icons.bolt_rounded, color: c.accent),
-            label: const Text('开机 / 关机 / 强制重启…'),
-          ),
+          if (!readOnly) ...[
+            const SizedBox(height: 12),
+            OutlinedButton.icon(
+              onPressed: () => showBatchActionSheet(context, ref, [row]),
+              icon: Icon(Icons.bolt_rounded, color: c.accent),
+              label: const Text('开机 / 关机 / 强制重启…'),
+            ),
+          ],
           const SectionLabel('BMC 传感器'),
           sensorsAsync.when(
             loading: () => const OasisPanel(
@@ -1542,18 +1565,20 @@ class _BmcTab extends ConsumerWidget {
                     children: [
                       Text('尚未采集 BIOS 快照',
                           style: TextStyle(color: c.muted, fontSize: 13)),
-                      const SizedBox(height: 8),
-                      OutlinedButton(
-                        onPressed: () => dispatchOasisJob(
-                          context,
-                          ref,
-                          kind: 'bios_read',
-                          action: const {},
-                          targets: [row],
-                          successLabel: '已提交读取 BIOS 任务',
+                      if (!readOnly) ...[
+                        const SizedBox(height: 8),
+                        OutlinedButton(
+                          onPressed: () => dispatchOasisJob(
+                            context,
+                            ref,
+                            kind: 'bios_read',
+                            action: const {},
+                            targets: [row],
+                            successLabel: '已提交读取 BIOS 任务',
+                          ),
+                          child: const Text('读取 BIOS'),
                         ),
-                        child: const Text('读取 BIOS'),
-                      ),
+                      ],
                     ],
                   ),
                 );

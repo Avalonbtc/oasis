@@ -89,6 +89,7 @@ class _MachinesPageState extends ConsumerState<MachinesPage> {
       (a) => (isLoading: a.isLoading && !a.hasValue, error: a.hasValue ? null : a.error),
     ));
     final allRows = ref.watch(scopedFleetProvider);
+    final readOnly = ref.watch(isReadOnlyProvider);
 
     if (fleetState.isLoading) {
       return Scaffold(
@@ -170,18 +171,20 @@ class _MachinesPageState extends ConsumerState<MachinesPage> {
                         ],
                       ),
                     ),
-                    actions: [
-                      IconButton(
-                        tooltip: '接入矿机',
-                        onPressed: () => showFarmEnrollSheet(context, ref),
-                        icon: const Icon(Icons.add),
-                      ),
-                      IconButton(
-                        tooltip: '多选',
-                        onPressed: () => setState(() => _selecting = true),
-                        icon: const Icon(Icons.checklist_rounded),
-                      ),
-                    ],
+                    actions: readOnly
+                        ? null
+                        : [
+                            IconButton(
+                              tooltip: '接入矿机',
+                              onPressed: () => showFarmEnrollSheet(context, ref),
+                              icon: const Icon(Icons.add),
+                            ),
+                            IconButton(
+                              tooltip: '多选',
+                              onPressed: () => setState(() => _selecting = true),
+                              icon: const Icon(Icons.checklist_rounded),
+                            ),
+                          ],
                   ),
             body: AdaptiveWidthFrame(
               child: Column(
@@ -256,7 +259,8 @@ class _MachinesPageState extends ConsumerState<MachinesPage> {
                                         context,
                                         MachineDetailPage(machineId: r.id),
                                       ),
-                                onLongPress: () => _toggle(r.id),
+                                onLongPress:
+                                    readOnly ? null : () => _toggle(r.id),
                               );
                             },
                           ),
@@ -286,7 +290,7 @@ class _MachineTile extends StatelessWidget {
   final bool selecting;
   final bool selected;
   final VoidCallback onTap;
-  final VoidCallback onLongPress;
+  final VoidCallback? onLongPress;
 
   @override
   Widget build(BuildContext context) {

@@ -123,6 +123,20 @@ class ServerListNotifier extends AsyncNotifier<List<ServerProfile>> {
     state = AsyncData(next);
   }
 
+  Future<void> updateRole(String serverId, String role) async {
+    final normalized = role.trim().toLowerCase();
+    if (normalized.isEmpty) return;
+    final store = ref.read(secureStoreProvider);
+    final current = state.valueOrNull ?? const <ServerProfile>[];
+    final target = current.where((s) => s.id == serverId).firstOrNull;
+    if (target == null || target.role.toLowerCase() == normalized) return;
+    final next = current
+        .map((s) => s.id == serverId ? s.copyWith(role: normalized) : s)
+        .toList();
+    await store.saveServers(next);
+    state = AsyncData(next);
+  }
+
   Future<void> clearTokens(String serverId) async {
     final store = ref.read(secureStoreProvider);
     final current = state.valueOrNull ?? const <ServerProfile>[];
@@ -185,6 +199,10 @@ final activeServerProvider = Provider<ServerProfile?>((ref) {
   }
   return servers.first;
 });
+
+final isReadOnlyProvider = Provider<bool>(
+  (ref) => ref.watch(activeServerProvider)?.isReadOnly ?? false,
+);
 
 final dioProvider = Provider<Dio?>((ref) {
   final key = ref.watch(activeServerProvider.select(
@@ -279,6 +297,18 @@ class FleetNotifier extends AsyncNotifier<List<MachineSummary>> {
     }
 
     _startSse(dio);
+    final activeServerId = ref.read(activeServerProvider)?.id;
+    if (activeServerId != null) {
+      unawaited(
+        api.getCurrentRole().then((role) {
+          if (!_disposed) {
+            return ref
+                .read(serverListProvider.notifier)
+                .updateRole(activeServerId, role);
+          }
+        }).catchError((_) {}),
+      );
+    }
     final list = await api.getTelemetry();
     _recordHashrate(list);
     return list;

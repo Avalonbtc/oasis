@@ -20,7 +20,7 @@ class ServersPage extends ConsumerStatefulWidget {
 }
 
 class _ServersPageState extends ConsumerState<ServersPage> {
-  final _urlCtrl = TextEditingController(text: 'http://127.0.0.1:8080');
+  final _urlCtrl = TextEditingController();
   final _nameCtrl = TextEditingController();
   final _pinCtrl = TextEditingController();
   final _userCtrl = TextEditingController(text: 'admin');
@@ -84,6 +84,7 @@ class _ServersPageState extends ConsumerState<ServersPage> {
         tlsPinSha256: pin.isNotEmpty ? pin : null,
         accessToken: tokens.accessToken,
         refreshToken: tokens.refreshToken,
+        role: tokens.role,
       );
       await ref.read(serverListProvider.notifier).upsertAndActivate(profile);
       if (mounted) {
@@ -193,8 +194,8 @@ class _ServersPageState extends ConsumerState<ServersPage> {
                   style: OasisTheme.monoStyle,
                   decoration: const InputDecoration(
                     labelText: '主控地址',
-                    hintText: 'http://127.0.0.1:8080 或 https://192.168.1.10',
-                    helperText: '局域网地址、VPN 地址或 ADB 反向转发地址',
+                    hintText: 'https://oasis.example.com 或 http://192.168.1.10:18082',
+                    helperText: '填写自托管主控地址（支持公网 HTTPS、局域网或 VPN 地址）',
                     helperMaxLines: 2,
                   ),
                 ),

@@ -127,11 +127,11 @@ final class OasisChromeOverlayView: UIView {
     }
 
     var cursor: UIView? = hit
-    var insideBarBackground = false
+    var insideNavBar = false
     while let node = cursor, node !== self {
-      let className = NSStringFromClass(type(of: node))
-      if className.contains("_UIBarBackground") {
-        insideBarBackground = true
+      if node is UINavigationBar {
+        insideNavBar = true
+        break
       }
       cursor = node.superview
     }
@@ -144,11 +144,11 @@ final class OasisChromeOverlayView: UIView {
       if node is UITabBar || node is UICollectionView || node is UITableView || node is UIToolbar {
         return hit
       }
-      if node is UIVisualEffectView && !insideBarBackground {
+      if node is UIVisualEffectView && !insideNavBar {
         return hit
       }
       let className = NSStringFromClass(type(of: node))
-      if !insideBarBackground {
+      if !insideNavBar {
         for keyword in Self.chromeClassKeywords where className.contains(keyword) {
           return hit
         }

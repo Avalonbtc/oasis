@@ -25,11 +25,12 @@ class OverviewPage extends ConsumerWidget {
     final summaryData = ref.watch(farmSummaryProvider);
     final activeFarm = summaryData.activeFarm;
     final price = summaryData.price;
+    final readOnly = ref.watch(isReadOnlyProvider);
 
     return Scaffold(
       appBar: AppBar(
         title: GlassPill(
-          onTap: () => showFarmEnrollSheet(context, ref),
+          onTap: readOnly ? null : () => showFarmEnrollSheet(context, ref),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -45,7 +46,11 @@ class OverviewPage extends ConsumerWidget {
                   ),
                 ),
               ),
-              Icon(Icons.arrow_drop_down_rounded, size: 19, color: c.muted),
+              if (readOnly) ...[
+                const SizedBox(width: 6),
+                StatusTag('只读', fg: c.blueText, bg: c.blueBg),
+              ] else
+                Icon(Icons.arrow_drop_down_rounded, size: 19, color: c.muted),
             ],
           ),
         ),
@@ -58,11 +63,12 @@ class OverviewPage extends ConsumerWidget {
             },
             icon: const Icon(Icons.refresh_rounded),
           ),
-          IconButton(
-            tooltip: '切换矿场 / 接入',
-            onPressed: () => showFarmEnrollSheet(context, ref),
-            icon: const Icon(Icons.add_box_outlined),
-          ),
+          if (!readOnly)
+            IconButton(
+              tooltip: '切换矿场 / 接入',
+              onPressed: () => showFarmEnrollSheet(context, ref),
+              icon: const Icon(Icons.add_box_outlined),
+            ),
         ],
       ),
       body: fleetState.isLoading
@@ -144,7 +150,7 @@ class OverviewPage extends ConsumerWidget {
                       ? '—'
                       : '¥${s.dailyCostCny!.toStringAsFixed(1)}',
                   unit: '/日',
-                  onTap: () => showFarmEnrollSheet(context, ref),
+                  onTap: readOnly ? null : () => showFarmEnrollSheet(context, ref),
                   footer: Text(
                     '${price.toStringAsFixed(2)} 元/度',
                     style: TextStyle(fontSize: 12, color: c.muted),
@@ -281,33 +287,42 @@ class OverviewPage extends ConsumerWidget {
                     ),
                   ),
                 const SizedBox(height: 14),
-                Row(
-                  children: [
-                    Expanded(
-                      child: _QuickTile(
-                        icon: Icons.checklist_rounded,
-                        label: '批量操作',
-                        onTap: () => onOpenTab(1),
+                if (readOnly)
+                  NoticeBox(
+                    '当前为只读账号，仅支持查看实时监控与历史状态，远程控制与配置已隐藏。',
+                    fg: c.blueText,
+                    bg: c.blueBg,
+                    border: c.isDark ? const Color(0xFF26405C) : c.blue,
+                    icon: Icons.visibility_outlined,
+                  )
+                else
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _QuickTile(
+                          icon: Icons.checklist_rounded,
+                          label: '批量操作',
+                          onTap: () => onOpenTab(1),
+                        ),
                       ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: _QuickTile(
-                        icon: Icons.rocket_launch_outlined,
-                        label: '应用飞行表',
-                        onTap: () => onOpenTab(2),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: _QuickTile(
+                          icon: Icons.rocket_launch_outlined,
+                          label: '应用飞行表',
+                          onTap: () => onOpenTab(2),
+                        ),
                       ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: _QuickTile(
-                        icon: Icons.task_alt_rounded,
-                        label: '任务进度',
-                        onTap: () => pushOasisPage(context, const JobsPage()),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: _QuickTile(
+                          icon: Icons.task_alt_rounded,
+                          label: '任务进度',
+                          onTap: () => pushOasisPage(context, const JobsPage()),
+                        ),
                       ),
-                    ),
-                  ],
-                ),
+                    ],
+                  ),
                 ],
                   ),
                 );

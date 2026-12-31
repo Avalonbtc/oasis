@@ -22,6 +22,7 @@ class MorePage extends ConsumerWidget {
     final c = context.c;
     final server = ref.watch(activeServerProvider);
     final themeMode = ref.watch(themeModeProvider);
+    final readOnly = ref.watch(isReadOnlyProvider);
 
     Widget item(
       IconData icon,
@@ -82,9 +83,21 @@ class MorePage extends ConsumerWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        server?.name ?? 'Oasis 主控',
-                        style: const TextStyle(fontWeight: FontWeight.w600),
+                      Row(
+                        children: [
+                          Flexible(
+                            child: Text(
+                              server?.name ?? 'Oasis 主控',
+                              overflow: TextOverflow.ellipsis,
+                              style:
+                                  const TextStyle(fontWeight: FontWeight.w600),
+                            ),
+                          ),
+                          if (readOnly) ...[
+                            const SizedBox(width: 8),
+                            StatusTag('只读账号', fg: c.blueText, bg: c.blueBg),
+                          ],
+                        ],
                       ),
                       const SizedBox(height: 2),
                       Text(
@@ -112,19 +125,23 @@ class MorePage extends ConsumerWidget {
             const Divider(height: 1),
             item(Icons.speed_rounded, '超频模板',
                 () => push(const OcTemplatesPage())),
-            const Divider(height: 1),
-            item(Icons.playlist_add_rounded, '切换矿场 / Ubuntu 接入',
-                () => showFarmEnrollSheet(context, ref)),
+            if (!readOnly) ...[
+              const Divider(height: 1),
+              item(Icons.playlist_add_rounded, '切换矿场 / Ubuntu 接入',
+                  () => showFarmEnrollSheet(context, ref)),
+            ],
           ]),
           const SectionLabel('设置'),
           group([
-            item(Icons.notifications_outlined, '告警规则与静默时段',
-                () => push(const AlertRulesPage())),
-            if (OasisBackgroundMonitor.supported) ...[
+            if (!readOnly) ...[
+              item(Icons.notifications_outlined, '告警规则与静默时段',
+                  () => push(const AlertRulesPage())),
               const Divider(height: 1),
-              const _BackgroundMonitorTile(),
             ],
-            const Divider(height: 1),
+            if (OasisBackgroundMonitor.supported) ...[
+              const _BackgroundMonitorTile(),
+              const Divider(height: 1),
+            ],
             item(Icons.devices_outlined, '已登录设备会话',
                 () => push(const DevicesPage())),
             const Divider(height: 1),
@@ -145,6 +162,9 @@ class MorePage extends ConsumerWidget {
               const Divider(height: 1),
               const _CheckUpdateTile(),
             ],
+            const Divider(height: 1),
+            item(Icons.privacy_tip_outlined, '隐私政策与关于',
+                () => push(const _AboutPrivacyPage())),
           ]),
           const SectionLabel('账户'),
           group([
@@ -1072,6 +1092,71 @@ class _AlertRulesPageState extends ConsumerState<AlertRulesPage> {
           );
         },
       ),
+      ),
+    );
+  }
+}
+
+class _AboutPrivacyPage extends StatelessWidget {
+  const _AboutPrivacyPage();
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.c;
+    return OasisSubPageScaffold(
+      title: const Text('隐私政策与关于'),
+      body: AdaptiveWidthFrame(
+        maxWidth: OasisResponsive.maxReadingWidth,
+        child: ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            OasisPanel(
+              child: Row(
+                children: [
+                  const OasisBrandMark(size: 40),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'Oasis 绿洲集群监控',
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          '版本 2.0.0 · 远程服务器与 GPU 集群运维客户端',
+                          style: TextStyle(fontSize: 12, color: c.muted),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SectionLabel('功能声明'),
+            OasisPanel(
+              child: Text(
+                '• 本应用仅作为用户自托管主控服务器的远程监控与告警客户端，绝不在本机执行任何算力计算或挖矿任务。\n'
+                '• 「钱包」页面仅保存矿池配置所需的公开地址字符串，不生成私钥、不托管资产、不提供转账或交易服务。\n'
+                '• 本应用不开放公开注册；账号由用户自建主控服务器管理员签发与管理。',
+                style: TextStyle(fontSize: 13, color: c.text2, height: 1.6),
+              ),
+            ),
+            const SectionLabel('隐私说明'),
+            OasisPanel(
+              child: Text(
+                '• 会话凭据与服务器地址仅加密存储于设备系统钥匙串（Keychain / Keystore）中，仅发送至你主动配置的主控服务器。\n'
+                '• 系统推送令牌（APNs / FCM）仅用于投递矿机离线、高温与故障告警，不用于广告或跨应用追踪。\n'
+                '• 完整隐私政策请参阅项目仓库文档 docs/privacy-policy.md。',
+                style: TextStyle(fontSize: 13, color: c.text2, height: 1.6),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
