@@ -7,8 +7,10 @@ import '../../core/providers.dart';
 import '../../core/push/background_monitor.dart';
 import '../../core/responsive.dart';
 import '../../core/theme.dart';
+import '../../core/updater/app_updater.dart';
 import '../../widgets/oasis_glass_motion.dart';
 import '../../widgets/oasis_ui.dart';
+import '../../widgets/update_sheet.dart';
 import '../fleet/batch_sheet.dart';
 
 class MorePage extends ConsumerWidget {
@@ -139,6 +141,10 @@ class MorePage extends ConsumerWidget {
             ),
             const Divider(height: 1),
             item(Icons.swap_horiz_rounded, '切换服务器', onSwitchServer),
+            if (AppUpdater.instance.supported) ...[
+              const Divider(height: 1),
+              const _CheckUpdateTile(),
+            ],
           ]),
           const SectionLabel('账户'),
           group([
@@ -169,6 +175,87 @@ class MorePage extends ConsumerWidget {
         ],
       ),
       ),
+    );
+  }
+}
+
+class _CheckUpdateTile extends StatefulWidget {
+  const _CheckUpdateTile();
+
+  @override
+  State<_CheckUpdateTile> createState() => _CheckUpdateTileState();
+}
+
+class _CheckUpdateTileState extends State<_CheckUpdateTile> {
+  bool _checking = false;
+  AppVersionInfo? _local;
+
+  @override
+  void initState() {
+    super.initState();
+    AppUpdater.instance.getLocalVersion().then((v) {
+      if (mounted) setState(() => _local = v);
+    });
+  }
+
+  Future<void> _onTap() async {
+    if (_checking) return;
+    setState(() => _checking = true);
+    try {
+      final res = await AppUpdater.instance.checkForUpdate(
+        respectIgnored: false,
+        throttle: false,
+      );
+      if (!mounted) return;
+      _local = res.localVersion;
+      if (res.hasUpdate) {
+        await showAppUpdateSheet(
+          context,
+          info: res.update!,
+          localVersion: res.localVersion,
+        );
+      } else if (res.status == UpdateCheckStatus.failed) {
+        showOasisSnack(context, '检查更新失败：${res.error ?? '网络异常'}', isError: true);
+      } else {
+        showOasisSnack(context, '当前已是最新版本 ${res.localVersion.displayLabel}');
+      }
+    } finally {
+      if (mounted) setState(() => _checking = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.c;
+    return ListTile(
+      leading: DecoratedBox(
+        decoration: BoxDecoration(
+          color: c.surface2,
+          borderRadius: BorderRadius.circular(8),
+        ),
+        child: SizedBox.square(
+          dimension: 32,
+          child: _checking
+              ? Padding(
+                  padding: const EdgeInsets.all(7),
+                  child: CircularProgressIndicator(strokeWidth: 2, color: c.rate),
+                )
+              : Icon(Icons.system_update_rounded, size: 18, color: c.rate),
+        ),
+      ),
+      title: const Text('检查更新'),
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (_local != null)
+            Text(
+              _local!.displayLabel,
+              style: TextStyle(fontSize: 12, color: c.muted),
+            ),
+          Icon(Icons.chevron_right, color: c.faint),
+        ],
+      ),
+      onTap: _onTap,
     );
   }
 }

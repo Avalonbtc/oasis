@@ -22,6 +22,16 @@ on:
         required: false
         default: false
         type: boolean
+      publish_release:
+        description: 'Publish signed Android APK to GitHub Releases for in-app auto-update'
+        required: false
+        default: false
+        type: boolean
+      release_notes:
+        description: 'Optional changelog notes shown in the Android update dialog'
+        required: false
+        default: ''
+        type: string
   push:
     tags:
       - 'mobile-v*'
@@ -31,6 +41,8 @@ jobs:
     if: ${{ github.event_name == 'push' || github.event.inputs.platform == 'both' || github.event.inputs.platform == 'android' }}
     name: Build Android
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     defaults:
       run:
         working-directory: apps/mobile
@@ -91,10 +103,8 @@ jobs:
         env:
           BUILD_NUMBER_INPUT: ${{ github.event.inputs.build_number }}
         run: |
-          BUILD_NUM_ARGS=()
-          if [ -n "$BUILD_NUMBER_INPUT" ]; then
-            BUILD_NUM_ARGS=(--build-number="$BUILD_NUMBER_INPUT")
-          fi
+          BUILD_NUM="${BUILD_NUMBER_INPUT:-${{ github.run_number }}}"
+          BUILD_NUM_ARGS=(--build-number="$BUILD_NUM")
           flutter build apk --release \
             --split-per-abi \
             --target-platform android-arm64 \
@@ -106,6 +116,55 @@ jobs:
             --obfuscate \
             "${BUILD_NUM_ARGS[@]}"
           ls -lh build/app/outputs/flutter-apk/app-arm64-v8a-release.apk build/app/outputs/bundle/release/app-release.aab
+
+      - name: Publish Android Release (GitHub Releases)
+        if: ${{ github.event_name == 'push' || github.event.inputs.publish_release == true }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILD_NUMBER_INPUT: ${{ github.event.inputs.build_number }}
+          RELEASE_NOTES_INPUT: ${{ github.event.inputs.release_notes }}
+        run: |
+          APP_VERSION="$(grep -E '^version:' pubspec.yaml | head -n 1 | awk '{print $2}' | cut -d'+' -f1)"
+          BUILD_NUM="${BUILD_NUMBER_INPUT:-${{ github.run_number }}}"
+          if [ "${{ github.event_name }}" = "push" ]; then
+            TAG_NAME="${{ github.ref_name }}"
+          else
+            TAG_NAME="mobile-v${APP_VERSION}-b${BUILD_NUM}"
+          fi
+          ASSET_DIR="build/release-assets"
+          ASSET_NAME="Oasis-v${APP_VERSION}-b${BUILD_NUM}-arm64.apk"
+          rm -rf "$ASSET_DIR"
+          mkdir -p "$ASSET_DIR"
+          cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk "${ASSET_DIR}/${ASSET_NAME}"
+          SHA256="$(sha256sum "${ASSET_DIR}/${ASSET_NAME}" | awk '{print $1}')"
+          SIZE_BYTES="$(wc -c < "${ASSET_DIR}/${ASSET_NAME}" | tr -d ' ')"
+          echo "${SHA256}  ${ASSET_NAME}" > "${ASSET_DIR}/${ASSET_NAME}.sha256"
+          cat <<EOF > "${ASSET_DIR}/oasis-android-manifest.json"
+          {
+            "tag": "${TAG_NAME}",
+            "version": "${APP_VERSION}",
+            "build_number": ${BUILD_NUM},
+            "sha256": "${SHA256}",
+            "size_bytes": ${SIZE_BYTES},
+            "asset_name": "${ASSET_NAME}"
+          }
+          EOF
+          NOTES="${RELEASE_NOTES_INPUT:-Oasis Android v${APP_VERSION} (Build ${BUILD_NUM})}"
+          if gh release view "$TAG_NAME" >/dev/null 2>&1; then
+            gh release upload "$TAG_NAME" \
+              "${ASSET_DIR}/${ASSET_NAME}" \
+              "${ASSET_DIR}/${ASSET_NAME}.sha256" \
+              "${ASSET_DIR}/oasis-android-manifest.json" \
+              --clobber
+          else
+            gh release create "$TAG_NAME" \
+              "${ASSET_DIR}/${ASSET_NAME}" \
+              "${ASSET_DIR}/${ASSET_NAME}.sha256" \
+              "${ASSET_DIR}/oasis-android-manifest.json" \
+              --title "Oasis Android v${APP_VERSION} (Build ${BUILD_NUM})" \
+              --notes "$NOTES" \
+              --latest
+          fi
 
       - name: Upload Android Artifacts
         uses: actions/upload-artifact@v4

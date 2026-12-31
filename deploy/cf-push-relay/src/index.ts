@@ -9,6 +9,44 @@ export interface Env {
   APNS_PROD_ENDPOINT?: string;
   APNS_SANDBOX_ENDPOINT?: string;
   FCM_ENDPOINT?: string;
+  GITHUB_REPO?: string;
+  GITHUB_TOKEN?: string;
+}
+
+interface GitHubAsset {
+  name: string;
+  browser_download_url: string;
+  size: number;
+}
+
+interface GitHubRelease {
+  tag_name: string;
+  draft: boolean;
+  prerelease: boolean;
+  body?: string;
+  published_at?: string;
+  assets?: GitHubAsset[];
+}
+
+interface AndroidReleaseManifest {
+  tag?: string;
+  version?: string;
+  build_number?: number;
+  sha256?: string;
+  size_bytes?: number;
+  asset_name?: string;
+}
+
+interface ResolvedAndroidRelease {
+  tag: string;
+  version: string;
+  buildNumber: number;
+  sha256: string;
+  sizeBytes: number;
+  assetName: string;
+  changelog: string;
+  publishedAt: string;
+  directUrl: string;
 }
 
 interface RelayPayloadData {
@@ -59,6 +97,8 @@ const FCM_SCOPE = 'https://www.googleapis.com/auth/firebase.messaging';
 const DEFAULT_TOKEN_URI = 'https://oauth2.googleapis.com/token';
 const DEFAULT_APNS_PROD = 'https://api.push.apple.com';
 const DEFAULT_APNS_SANDBOX = 'https://api.sandbox.push.apple.com';
+const DEFAULT_GITHUB_REPO = 'Avalonbtc/oasis';
+const RELEASE_CACHE_TTL_MS = 5 * 60 * 1000;
 
 const ALLOWED_KEYS = new Set([
   'platform',
@@ -326,6 +366,192 @@ export function createRelayHandler(opts: RelayHandlerOptions = {}) {
   let cachedFcmToken = '';
   let cachedFcmExpiresAt = 0;
 
+  let cachedReleases: ResolvedAndroidRelease[] = [];
+  let cachedReleasesRepo = '';
+  let cachedReleasesAt = 0;
+
+  function githubHeaders(env: Env, accept = 'application/vnd.github+json'): Record<string, string> {
+    const hdrs: Record<string, string> = {
+      'User-Agent': 'oasis-push-relay/1.0',
+      Accept: accept,
+    };
+    const tok = env.GITHUB_TOKEN?.trim();
+    if (tok) {
+      hdrs.Authorization = `Bearer ${tok}`;
+    }
+    return hdrs;
+  }
+
+  function parseVersionFromTag(tag: string): { version: string; buildNumber: number } {
+    const cleaned = tag.replace(/^(mobile-v|android-v|v)/i, '');
+    const plusIdx = cleaned.indexOf('+');
+    if (plusIdx >= 0) {
+      const ver = cleaned.slice(0, plusIdx);
+      const b = Number.parseInt(cleaned.slice(plusIdx + 1), 10);
+      return { version: ver || '0.0.0', buildNumber: Number.isFinite(b) && b > 0 ? b : 1 };
+    }
+    const dashB = cleaned.match(/^(.+?)-b(\d+)$/i);
+    if (dashB) {
+      const b = Number.parseInt(dashB[2], 10);
+      return { version: dashB[1], buildNumber: Number.isFinite(b) && b > 0 ? b : 1 };
+    }
+    return { version: cleaned || '0.0.0', buildNumber: 1 };
+  }
+
+  async function resolveLatestFromDirectManifest(env: Env): Promise<ResolvedAndroidRelease | null> {
+    const repo = env.GITHUB_REPO?.trim() || DEFAULT_GITHUB_REPO;
+    const manifestUrl = `https://github.com/${repo}/releases/latest/download/oasis-android-manifest.json`;
+    const mResp = await fetchFn(manifestUrl, {
+      headers: githubHeaders(env, 'application/octet-stream'),
+      redirect: 'follow',
+    });
+    if (mResp.status === 404) {
+      return null;
+    }
+    if (!mResp.ok) {
+      throw new Error(`github direct manifest HTTP ${mResp.status}`);
+    }
+    const manifest = (await mResp.json()) as AndroidReleaseManifest;
+    const tag = typeof manifest.tag === 'string' ? manifest.tag.trim() : '';
+    const assetName = typeof manifest.asset_name === 'string' ? manifest.asset_name.trim() : '';
+    if (!tag || !assetName || !/^Oasis-[A-Za-z0-9._-]+\.apk$/.test(assetName)) {
+      return null;
+    }
+    const fallback = parseVersionFromTag(tag);
+    return {
+      tag,
+      version: typeof manifest.version === 'string' && manifest.version.trim()
+        ? manifest.version.trim()
+        : fallback.version,
+      buildNumber: typeof manifest.build_number === 'number' && manifest.build_number > 0
+        ? Math.floor(manifest.build_number)
+        : fallback.buildNumber,
+      sha256: typeof manifest.sha256 === 'string' && /^[0-9a-fA-F]{64}$/.test(manifest.sha256.trim())
+        ? manifest.sha256.trim().toLowerCase()
+        : '',
+      sizeBytes: typeof manifest.size_bytes === 'number' && manifest.size_bytes > 0
+        ? manifest.size_bytes
+        : 0,
+      assetName,
+      changelog: '',
+      publishedAt: '',
+      directUrl: `https://github.com/${repo}/releases/download/${encodeURIComponent(tag)}/${encodeURIComponent(assetName)}`,
+    };
+  }
+
+  async function resolveAndroidReleases(env: Env, now: number): Promise<ResolvedAndroidRelease[]> {
+    const repo = env.GITHUB_REPO?.trim() || DEFAULT_GITHUB_REPO;
+    if (cachedReleases.length > 0 && cachedReleasesRepo === repo && now - cachedReleasesAt < RELEASE_CACHE_TTL_MS) {
+      return cachedReleases;
+    }
+
+    const resp = await fetchFn(`https://api.github.com/repos/${repo}/releases?per_page=15`, {
+      headers: githubHeaders(env),
+    });
+    if (resp.status === 403 || resp.status === 429) {
+      // Shared Cloudflare exit IP may hit api.github.com unauthenticated rate limits;
+      // fall back to github.com/releases/latest/download (no API quota limit).
+      const direct = await resolveLatestFromDirectManifest(env);
+      const out = direct ? [direct] : [];
+      cachedReleases = out;
+      cachedReleasesRepo = repo;
+      cachedReleasesAt = now;
+      return out;
+    }
+    if (!resp.ok) {
+      throw new Error(`github releases HTTP ${resp.status}`);
+    }
+    const rawList = (await resp.json()) as GitHubRelease[];
+    if (!Array.isArray(rawList)) {
+      return [];
+    }
+
+    const resolved: ResolvedAndroidRelease[] = [];
+    for (const rel of rawList) {
+      if (rel.draft || rel.prerelease) continue;
+      const assets = Array.isArray(rel.assets) ? rel.assets : [];
+      const apk =
+        assets.find((a) => a.name.toLowerCase().endsWith('.apk') && a.name.toLowerCase().includes('arm64')) ??
+        assets.find((a) => a.name.toLowerCase().endsWith('.apk'));
+      if (!apk) continue;
+
+      const fallback = parseVersionFromTag(rel.tag_name);
+      let version = fallback.version;
+      let buildNumber = fallback.buildNumber;
+      let sha256 = '';
+      let sizeBytes = apk.size;
+      let assetName = apk.name;
+
+      // Prefer oasis-android-manifest.json emitted by CI when present.
+      const manifestAsset = assets.find((a) => a.name === 'oasis-android-manifest.json');
+      if (manifestAsset && resolved.length === 0) {
+        try {
+          const mResp = await fetchFn(manifestAsset.browser_download_url, {
+            headers: githubHeaders(env, 'application/octet-stream'),
+            redirect: 'follow',
+          });
+          if (mResp.ok) {
+            const manifest = (await mResp.json()) as AndroidReleaseManifest;
+            if (typeof manifest.version === 'string' && manifest.version.trim()) {
+              version = manifest.version.trim();
+            }
+            if (typeof manifest.build_number === 'number' && Number.isFinite(manifest.build_number) && manifest.build_number > 0) {
+              buildNumber = Math.floor(manifest.build_number);
+            }
+            if (typeof manifest.sha256 === 'string' && /^[0-9a-fA-F]{64}$/.test(manifest.sha256.trim())) {
+              sha256 = manifest.sha256.trim().toLowerCase();
+            }
+            if (typeof manifest.size_bytes === 'number' && manifest.size_bytes > 0) {
+              sizeBytes = manifest.size_bytes;
+            }
+            if (typeof manifest.asset_name === 'string' && manifest.asset_name.trim()) {
+              assetName = manifest.asset_name.trim();
+            }
+          }
+        } catch {
+          // Fall back gracefully to tag/.sha256 asset metadata.
+        }
+      }
+
+      if (!sha256 && resolved.length === 0) {
+        const shaAsset = assets.find((a) => a.name === `${apk.name}.sha256`);
+        if (shaAsset) {
+          try {
+            const sResp = await fetchFn(shaAsset.browser_download_url, {
+              headers: githubHeaders(env, 'application/octet-stream'),
+              redirect: 'follow',
+            });
+            if (sResp.ok) {
+              const first = (await sResp.text()).trim().split(/\s+/)[0] ?? '';
+              if (/^[0-9a-fA-F]{64}$/.test(first)) {
+                sha256 = first.toLowerCase();
+              }
+            }
+          } catch {
+            // ignore optional sha fetch failure
+          }
+        }
+      }
+
+      resolved.push({
+        tag: rel.tag_name,
+        version,
+        buildNumber,
+        sha256,
+        sizeBytes,
+        assetName,
+        changelog: (rel.body ?? '').trim(),
+        publishedAt: rel.published_at ?? '',
+        directUrl: apk.browser_download_url,
+      });
+    }
+
+    cachedReleases = resolved;
+    cachedReleasesRepo = repo;
+    cachedReleasesAt = now;
+    return resolved;
+  }
+
   async function getApnsJwt(env: Env, now: number): Promise<string> {
     if (cachedApnsJwt && now - cachedApnsJwtAt < APNS_JWT_TTL_MS && cachedApnsPem === env.APNS_PRIVATE_KEY_PEM) {
       return cachedApnsJwt;
@@ -543,6 +769,9 @@ export function createRelayHandler(opts: RelayHandlerOptions = {}) {
       cachedApnsJwtAt = 0;
       cachedFcmToken = '';
       cachedFcmExpiresAt = 0;
+      cachedReleases = [];
+      cachedReleasesRepo = '';
+      cachedReleasesAt = 0;
     },
 
     async fetch(request: Request, env: Env): Promise<Response> {
@@ -555,6 +784,101 @@ export function createRelayHandler(opts: RelayHandlerOptions = {}) {
           apns: isAPNSConfigured(env),
           fcm: isFCMConfigured(env),
         });
+      }
+
+      if (request.method === 'GET' && path === '/api/v1/app/android/latest') {
+        try {
+          const releases = await resolveAndroidReleases(env, nowFn());
+          if (releases.length === 0) {
+            return jsonResponse(404, { error: 'no_android_release' });
+          }
+          const latest = releases[0];
+          const downloadUrl = `${url.origin}/api/v1/app/android/download?tag=${encodeURIComponent(latest.tag)}&asset=${encodeURIComponent(latest.assetName)}`;
+          return jsonResponse(
+            200,
+            {
+              tag: latest.tag,
+              version: latest.version,
+              build_number: latest.buildNumber,
+              sha256: latest.sha256,
+              size_bytes: latest.sizeBytes,
+              asset_name: latest.assetName,
+              changelog: latest.changelog,
+              published_at: latest.publishedAt,
+              download_url: downloadUrl,
+              direct_url: latest.directUrl,
+            },
+            { 'Cache-Control': 'public, max-age=300' },
+          );
+        } catch {
+          return jsonResponse(502, { error: 'release_fetch_failed' });
+        }
+      }
+
+      if (request.method === 'GET' && path === '/api/v1/app/android/download') {
+        try {
+          const repo = env.GITHUB_REPO?.trim() || DEFAULT_GITHUB_REPO;
+          const wantedTag = url.searchParams.get('tag')?.trim() ?? '';
+          const wantedAsset = url.searchParams.get('asset')?.trim() ?? '';
+          let directUrl = '';
+          let assetName = '';
+
+          if (
+            wantedTag &&
+            wantedAsset &&
+            /^[A-Za-z0-9._+-]+$/.test(wantedTag) &&
+            /^Oasis-[A-Za-z0-9._-]+\.apk$/.test(wantedAsset)
+          ) {
+            assetName = wantedAsset;
+            directUrl = `https://github.com/${repo}/releases/download/${encodeURIComponent(wantedTag)}/${encodeURIComponent(wantedAsset)}`;
+          } else {
+            const releases = await resolveAndroidReleases(env, nowFn());
+            const target = wantedTag
+              ? releases.find((r) => r.tag === wantedTag)
+              : releases[0];
+            if (!target) {
+              return jsonResponse(404, { error: 'release_not_found' });
+            }
+            assetName = target.assetName;
+            directUrl = target.directUrl;
+          }
+
+          const upstreamHeaders: Record<string, string> = {
+            ...githubHeaders(env, 'application/octet-stream'),
+          };
+          const range = request.headers.get('Range');
+          if (range) upstreamHeaders.Range = range;
+
+          const upstream = await fetchFn(directUrl, {
+            headers: upstreamHeaders,
+            redirect: 'follow',
+          });
+          if (upstream.status === 404) {
+            return jsonResponse(404, { error: 'release_not_found' });
+          }
+          if (!upstream.ok && upstream.status !== 206) {
+            return jsonResponse(502, { error: 'download_failed' });
+          }
+
+          const safeName = assetName.replace(/[^A-Za-z0-9._-]/g, '_');
+          const outHeaders = new Headers();
+          outHeaders.set('Content-Type', 'application/vnd.android.package-archive');
+          outHeaders.set('Content-Disposition', `attachment; filename="${safeName}"`);
+          outHeaders.set('Cache-Control', 'public, max-age=3600');
+          const len = upstream.headers.get('Content-Length');
+          if (len) outHeaders.set('Content-Length', len);
+          const contentRange = upstream.headers.get('Content-Range');
+          if (contentRange) outHeaders.set('Content-Range', contentRange);
+          const acceptRanges = upstream.headers.get('Accept-Ranges');
+          if (acceptRanges) outHeaders.set('Accept-Ranges', acceptRanges);
+
+          return new Response(upstream.body, {
+            status: upstream.status,
+            headers: outHeaders,
+          });
+        } catch {
+          return jsonResponse(502, { error: 'download_failed' });
+        }
       }
 
       if (request.method !== 'POST' || (path !== '/api/v1/push-relay/send' && path !== '/send')) {

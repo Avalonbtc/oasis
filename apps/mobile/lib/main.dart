@@ -8,6 +8,7 @@ import 'core/push/background_monitor.dart';
 import 'core/push/push_service.dart';
 import 'core/responsive.dart';
 import 'core/theme.dart';
+import 'core/updater/app_updater.dart';
 import 'features/alerts/alerts_page.dart';
 import 'features/control/flights_page.dart';
 import 'features/fleet/machines_page.dart';
@@ -17,6 +18,7 @@ import 'features/servers/servers_page.dart';
 import 'features/settings/more_page.dart';
 import 'widgets/oasis_glass_motion.dart';
 import 'widgets/oasis_push_banner.dart';
+import 'widgets/update_sheet.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -55,6 +57,23 @@ class _OasisAppState extends ConsumerState<OasisApp> with WidgetsBindingObserver
         _navKey.currentState?.maybePop();
       },
     );
+    if (AppUpdater.instance.supported) {
+      Future<void>.delayed(const Duration(seconds: 3), () async {
+        if (!mounted) return;
+        final result = await AppUpdater.instance.checkForUpdate(
+          respectIgnored: true,
+          throttle: true,
+        );
+        if (!mounted || !result.hasUpdate) return;
+        final ctx = _navKey.currentContext;
+        if (ctx == null || !ctx.mounted) return;
+        await showAppUpdateSheet(
+          ctx,
+          info: result.update!,
+          localVersion: result.localVersion,
+        );
+      });
+    }
   }
 
   @override

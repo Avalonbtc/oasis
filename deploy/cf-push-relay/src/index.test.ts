@@ -247,4 +247,103 @@ describe('oasis-push-relay Cloudflare Worker', () => {
     }
     expect(hit429).toBe(true);
   });
+
+  it('serves latest Android release metadata skipping non-APK releases and proxies APK downloads', async () => {
+    const env = await generateTestEnv();
+    const fakeSha = 'a'.repeat(64);
+    const apkBytes = new Uint8Array([0x50, 0x4b, 0x03, 0x04, 1, 2, 3]);
+    const handler = createRelayHandler({
+      fetchFn: async (input) => {
+        const u = String(input);
+        if (u.endsWith('/releases?per_page=15')) {
+          return new Response(
+            JSON.stringify([
+              {
+                tag_name: 'server-v2.0.1',
+                draft: false,
+                prerelease: false,
+                body: 'Server only',
+                published_at: '2026-12-30T00:00:00Z',
+                assets: [
+                  {
+                    name: 'oasis-server-linux-amd64.tar.gz',
+                    browser_download_url: 'https://github.com/Avalonbtc/oasis/releases/download/server-v2.0.1/oasis-server-linux-amd64.tar.gz',
+                    size: 1000,
+                  },
+                ],
+              },
+              {
+                tag_name: 'mobile-v2.0.1-b12',
+                draft: false,
+                prerelease: false,
+                body: 'Android auto update support',
+                published_at: '2026-12-31T00:00:00Z',
+                assets: [
+                  {
+                    name: 'Oasis-v2.0.1-b12-arm64.apk',
+                    browser_download_url: 'https://github.com/Avalonbtc/oasis/releases/download/mobile-v2.0.1-b12/Oasis-v2.0.1-b12-arm64.apk',
+                    size: apkBytes.byteLength,
+                  },
+                  {
+                    name: 'oasis-android-manifest.json',
+                    browser_download_url: 'https://github.com/Avalonbtc/oasis/releases/download/mobile-v2.0.1-b12/oasis-android-manifest.json',
+                    size: 180,
+                  },
+                ],
+              },
+            ]),
+            { status: 200 },
+          );
+        }
+        if (u.endsWith('/oasis-android-manifest.json')) {
+          return new Response(
+            JSON.stringify({
+              tag: 'mobile-v2.0.1-b12',
+              version: '2.0.1',
+              build_number: 12,
+              sha256: fakeSha,
+              size_bytes: apkBytes.byteLength,
+              asset_name: 'Oasis-v2.0.1-b12-arm64.apk',
+            }),
+            { status: 200 },
+          );
+        }
+        if (u.endsWith('/Oasis-v2.0.1-b12-arm64.apk')) {
+          return new Response(apkBytes, {
+            status: 200,
+            headers: { 'Content-Length': String(apkBytes.byteLength) },
+          });
+        }
+        return new Response('not found', { status: 404 });
+      },
+    });
+
+    const latestRes = await handler.fetch(
+      new Request('https://relay.test/api/v1/app/android/latest'),
+      env,
+    );
+    expect(latestRes.status).toBe(200);
+    const latest = (await latestRes.json()) as Record<string, unknown>;
+    expect(latest.tag).toBe('mobile-v2.0.1-b12');
+    expect(latest.version).toBe('2.0.1');
+    expect(latest.build_number).toBe(12);
+    expect(latest.sha256).toBe(fakeSha);
+    expect(latest.download_url).toBe(
+      'https://relay.test/api/v1/app/android/download?tag=mobile-v2.0.1-b12&asset=Oasis-v2.0.1-b12-arm64.apk',
+    );
+
+    const dlRes = await handler.fetch(
+      new Request('https://relay.test/api/v1/app/android/download?tag=mobile-v2.0.1-b12'),
+      env,
+    );
+    expect(dlRes.status).toBe(200);
+    expect(dlRes.headers.get('Content-Type')).toBe('application/vnd.android.package-archive');
+    expect(new Uint8Array(await dlRes.arrayBuffer())).toEqual(apkBytes);
+
+    const missRes = await handler.fetch(
+      new Request('https://relay.test/api/v1/app/android/download?tag=unknown'),
+      env,
+    );
+    expect(missRes.status).toBe(404);
+  });
 });

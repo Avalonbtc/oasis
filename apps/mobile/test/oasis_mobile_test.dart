@@ -14,6 +14,7 @@ import 'package:oasis_mobile/core/providers.dart';
 import 'package:oasis_mobile/core/push/push_service.dart';
 import 'package:oasis_mobile/core/storage/secure_store.dart';
 import 'package:oasis_mobile/core/theme.dart';
+import 'package:oasis_mobile/core/updater/app_updater.dart';
 import 'package:oasis_mobile/features/alerts/alerts_page.dart';
 import 'package:oasis_mobile/features/fleet/fleet_model.dart';
 import 'package:oasis_mobile/features/machine/machine_detail_page.dart';
@@ -1190,6 +1191,66 @@ void main() {
         expect(depthCalls, [1, 0]);
       },
     );
+  });
+
+  group('Android online updater helpers', () {
+    test('isRemoteNewer compares semver first then build number', () {
+      expect(
+        isRemoteNewer(
+          localVersion: '2.0.0',
+          localBuild: 1,
+          remoteVersion: '2.0.1',
+          remoteBuild: 1,
+        ),
+        isTrue,
+      );
+      expect(
+        isRemoteNewer(
+          localVersion: '2.0.0',
+          localBuild: 10,
+          remoteVersion: '2.0.0',
+          remoteBuild: 11,
+        ),
+        isTrue,
+      );
+      expect(
+        isRemoteNewer(
+          localVersion: 'v2.1.0',
+          localBuild: 5,
+          remoteVersion: 'mobile-v2.0.9',
+          remoteBuild: 99,
+        ),
+        isFalse,
+      );
+      expect(
+        isRemoteNewer(
+          localVersion: '2.0.0',
+          localBuild: 11,
+          remoteVersion: '2.0.0',
+          remoteBuild: 11,
+        ),
+        isFalse,
+      );
+    });
+
+    test('AppUpdateInfo.fromJson parses manifest payload safely', () {
+      final info = AppUpdateInfo.fromJson({
+        'tag': 'mobile-v2.0.1-b12',
+        'version': '2.0.1',
+        'build_number': 12,
+        'sha256': 'AABB' * 16,
+        'size_bytes': 19909430,
+        'asset_name': 'Oasis-v2.0.1-b12-arm64.apk',
+        'changelog': 'Fix bugs',
+        'published_at': '2026-12-31T00:00:00Z',
+        'download_url': 'https://relay.test/download',
+        'direct_url': 'https://github.com/test.apk',
+      });
+      expect(info.tag, 'mobile-v2.0.1-b12');
+      expect(info.buildNumber, 12);
+      expect(info.sha256, 'aabb' * 16);
+      expect(info.displayLabel, 'v2.0.1 (12)');
+    });
   });
 }
 
