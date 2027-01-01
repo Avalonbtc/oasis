@@ -1,4 +1,4 @@
-import { useId, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 
 export interface ChartSeries {
   name?: string;
@@ -19,67 +19,137 @@ interface ChartProps {
 }
 
 const DEFAULT_COLORS = ['#2ecc71', '#f59e0b', '#3b82f6', '#a855f7'];
-const VB_W = 640;
-const PAD_L = 48;
-const PAD_R = 14;
-const PAD_B = 22;
+const DEFAULT_VB_W = 640;
+const PAD_L = 56;
+const PAD_R = 16;
+const PAD_B = 24;
 
-function formatCompact(v: number): string {
+function stripTrailingZeros(s: string): string {
+  return s.replace(/\.0+$/, '').replace(/(\.\d*[1-9])0+$/, '$1');
+}
+
+function formatAxisTick(v: number): string {
   const abs = Math.abs(v);
-  if (abs >= 1_000_000) return `${(v / 1_000_000).toFixed(abs >= 10_000_000 ? 1 : 2)}M`;
-  if (abs >= 1_000) return `${(v / 1_000).toFixed(abs >= 10_000 ? 1 : 2)}k`;
+  if (abs >= 1_000_000) return `${stripTrailingZeros((v / 1_000_000).toFixed(abs >= 10_000_000 ? 1 : 2))}M`;
+  if (abs >= 1_000) return `${stripTrailingZeros((v / 1_000).toFixed(abs >= 10_000 ? 1 : 2))}k`;
+  if (Number.isInteger(v)) return String(v);
+  return stripTrailingZeros(v.toFixed(1));
+}
+
+function formatTooltipVal(v: number): string {
+  const abs = Math.abs(v);
+  if (abs >= 1_000_000) return `${(v / 1_000_000).toFixed(2)}M`;
+  if (abs >= 1_000) return `${(v / 1_000).toFixed(2)}k`;
   if (Number.isInteger(v)) return String(v);
   return v.toFixed(1);
 }
 
+function niceStep(rawStep: number): number {
+  if (!Number.isFinite(rawStep) || rawStep <= 0) return 1;
+  const exp = Math.floor(Math.log10(rawStep));
+  const pow = Math.pow(10, exp);
+  const f = rawStep / pow;
+  let nice = 10;
+  if (f <= 1) nice = 1;
+  else if (f <= 2) nice = 2;
+  else if (f <= 2.5) nice = 2.5;
+  else if (f <= 5) nice = 5;
+  return nice * pow;
+}
+
 /**
  * Lightweight zero-dependency interactive SVG line/area chart (~4 KB).
- * Renders synchronously in <1 ms with hover crosshair and tooltip.
+ * Renders at 1:1 CSS pixel aspect ratio via ResizeObserver with nice ticks,
+ * hover crosshair, and tooltip.
  */
 export function Chart({ option, height = 220 }: ChartProps) {
   const gradPrefix = useId().replace(/:/g, '');
+  const containerRef = useRef<HTMLDivElement | null>(null);
   const svgRef = useRef<SVGSVGElement | null>(null);
+  const [containerW, setContainerW] = useState<number>(DEFAULT_VB_W);
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
+
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    const update = () => {
+      const w = el.clientWidth;
+      if (w > 0) setContainerW(w);
+    };
+    update();
+    if (typeof ResizeObserver !== 'undefined') {
+      const ro = new ResizeObserver((entries) => {
+        for (const entry of entries) {
+          const w = entry.contentRect.width;
+          if (w > 0) setContainerW(w);
+        }
+      });
+      ro.observe(el);
+      return () => ro.disconnect();
+    }
+    window.addEventListener('resize', update);
+    return () => window.removeEventListener('resize', update);
+  }, []);
 
   const labels = option.xAxis?.data ?? [];
   const series = option.series ?? [];
   const hasLegend = series.length > 1 || (option.legend?.data?.length ?? 0) > 1;
   const padT = hasLegend ? 26 : 12;
+  const vbW = Math.max(240, Math.round(containerW));
   const vbH = Math.max(120, height);
-  const plotW = VB_W - PAD_L - PAD_R;
+  const plotW = Math.max(40, vbW - PAD_L - PAD_R);
   const plotH = Math.max(40, vbH - padT - PAD_B);
 
   const { minY, maxY, ticks, n } = useMemo(() => {
-    let min = Infinity;
-    let max = -Infinity;
+    let origMin = Infinity;
+    let origMax = -Infinity;
     let len = labels.length;
     for (const s of series) {
       const arr = s.data ?? [];
       if (arr.length > len) len = arr.length;
       for (const v of arr) {
         if (typeof v === 'number' && Number.isFinite(v)) {
-          if (v < min) min = v;
-          if (v > max) max = v;
+          if (v < origMin) origMin = v;
+          if (v > origMax) origMax = v;
         }
       }
     }
-    if (!Number.isFinite(min) || !Number.isFinite(max)) {
+    if (!Number.isFinite(origMin) || !Number.isFinite(origMax)) {
       return { minY: 0, maxY: 100, ticks: [0, 50, 100], n: len };
     }
-    if (min === max) {
-      const pad = min === 0 ? 10 : Math.abs(min) * 0.1;
-      min -= pad;
-      max += pad;
+
+    let lo = origMin;
+    let hi = origMax;
+    if (origMin === 0 && origMax === 0) {
+      lo = 0;
+      hi = 10;
+    } else if (origMax > 0 && origMax - origMin < origMax * 0.03) {
+      const mid = (origMin + origMax) / 2;
+      const half = origMax * 0.015;
+      lo = origMin >= 0 ? Math.max(0, mid - half) : mid - half;
+      hi = mid + half;
+    } else if (origMin === origMax) {
+      const pad = Math.abs(origMin) * 0.1;
+      lo = origMin >= 0 ? Math.max(0, origMin - pad) : origMin - pad;
+      hi = origMax + pad;
     } else {
-      const span = max - min;
-      min = Math.max(0, min - span * 0.08);
-      max = max + span * 0.08;
+      const span = origMax - origMin;
+      lo = origMin >= 0 ? Math.max(0, origMin - span * 0.08) : origMin - span * 0.08;
+      hi = origMax + span * 0.08;
     }
-    const step = (max - min) / 3;
+
+    const step = niceStep((hi - lo) / 4);
+    let yMin = Math.floor(lo / step) * step;
+    if (origMin >= 0 && yMin < 0) yMin = 0;
+    const yMax = Math.ceil(hi / step) * step;
+    const nextTicks: number[] = [];
+    for (let t = yMin; t <= yMax + step * 1e-6; t += step) {
+      nextTicks.push(Math.abs(t) < step * 1e-9 ? 0 : Number(t.toPrecision(12)));
+    }
     return {
-      minY: min,
-      maxY: max,
-      ticks: [min, min + step, min + step * 2, max],
+      minY: yMin,
+      maxY: Math.max(yMin + step, yMax),
+      ticks: nextTicks,
       n: len,
     };
   }, [labels.length, series]);
@@ -121,24 +191,33 @@ export function Chart({ option, height = 220 }: ChartProps) {
         return { name: s.name || `Series ${si + 1}`, color, width, segments, areas, hasArea: Boolean(s.areaStyle), data: arr };
       }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [series, minY, maxY, n, padT, plotH],
+    [series, minY, maxY, n, padT, plotH, vbW],
   );
 
   const handleMove = (e: React.MouseEvent<SVGSVGElement>) => {
     if (n === 0 || !svgRef.current) return;
     const rect = svgRef.current.getBoundingClientRect();
-    const relX = ((e.clientX - rect.left) / Math.max(1, rect.width)) * VB_W;
+    const relX = ((e.clientX - rect.left) / Math.max(1, rect.width)) * vbW;
     const clamped = Math.max(PAD_L, Math.min(PAD_L + plotW, relX));
     const idx = n <= 1 ? 0 : Math.round(((clamped - PAD_L) / plotW) * (n - 1));
     setHoverIdx(Math.max(0, Math.min(n - 1, idx)));
   };
 
-  const xTickIndices = n <= 1 ? (n === 1 ? [0] : []) : n === 2 ? [0, 1] : [0, Math.floor((n - 1) / 2), n - 1];
+  const xTickIndices =
+    n <= 1
+      ? n === 1
+        ? [0]
+        : []
+      : n === 2
+        ? [0, 1]
+        : vbW >= 860 && n >= 5
+          ? [0, Math.round((n - 1) * 0.25), Math.round((n - 1) * 0.5), Math.round((n - 1) * 0.75), n - 1]
+          : [0, Math.floor((n - 1) / 2), n - 1];
   const hoverX = hoverIdx != null ? xAt(hoverIdx) : 0;
-  const hoverPctLeft = hoverIdx != null ? (hoverX / VB_W) * 100 : 0;
+  const hoverPctLeft = hoverIdx != null ? (hoverX / vbW) * 100 : 0;
 
   return (
-    <div style={{ position: 'relative', width: '100%', height, userSelect: 'none' }}>
+    <div ref={containerRef} style={{ position: 'relative', width: '100%', height, userSelect: 'none' }}>
       {hasLegend && (
         <div
           style={{
@@ -172,8 +251,9 @@ export function Chart({ option, height = 220 }: ChartProps) {
       ) : (
         <svg
           ref={svgRef}
-          viewBox={`0 0 ${VB_W} ${vbH}`}
-          preserveAspectRatio="none"
+          viewBox={`0 0 ${vbW} ${vbH}`}
+          width={vbW}
+          height={vbH}
           style={{ width: '100%', height: '100%', display: 'block' }}
           onMouseMove={handleMove}
           onMouseLeave={() => setHoverIdx(null)}
@@ -197,21 +277,21 @@ export function Chart({ option, height = 220 }: ChartProps) {
                 <line
                   x1={PAD_L}
                   y1={y}
-                  x2={VB_W - PAD_R}
+                  x2={vbW - PAD_R}
                   y2={y}
                   stroke="#2c3440"
                   strokeDasharray="3 3"
                   strokeWidth="1"
                 />
                 <text
-                  x={PAD_L - 6}
-                  y={y + 3}
+                  x={PAD_L - 8}
+                  y={y + 3.5}
                   textAnchor="end"
                   fill="#8b949e"
-                  fontSize="10"
+                  fontSize="11"
                   fontFamily="var(--font-mono)"
                 >
-                  {formatCompact(tv)}
+                  {formatAxisTick(tv)}
                 </text>
               </g>
             );
@@ -235,7 +315,7 @@ export function Chart({ option, height = 220 }: ChartProps) {
               y={vbH - 6}
               textAnchor={idx === 0 ? 'start' : idx === n - 1 ? 'end' : 'middle'}
               fill="#8b949e"
-              fontSize="10"
+              fontSize="11"
               fontFamily="var(--font-mono)"
             >
               {labels[idx] || ''}
@@ -283,7 +363,7 @@ export function Chart({ option, height = 220 }: ChartProps) {
               <div key={p.name} style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                 <span style={{ width: 6, height: 6, borderRadius: '50%', background: p.color }} />
                 <span style={{ color: '#adb7c4' }}>{p.name}:</span>
-                <strong className="mono">{typeof v === 'number' && Number.isFinite(v) ? formatCompact(v) : '—'}</strong>
+                <strong className="mono">{typeof v === 'number' && Number.isFinite(v) ? formatTooltipVal(v) : '—'}</strong>
               </div>
             );
           })}
