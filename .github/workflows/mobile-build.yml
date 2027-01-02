@@ -32,6 +32,14 @@ on:
         required: false
         default: ''
         type: string
+      ios_runner:
+        description: 'iOS build runner (self-hosted local Mac mini M6 or GitHub cloud xcode-27)'
+        required: false
+        default: 'self-hosted'
+        type: choice
+        options:
+          - self-hosted
+          - cloud
   push:
     tags:
       - 'mobile-v*'
@@ -192,7 +200,7 @@ jobs:
   ios:
     if: ${{ github.event_name == 'push' || github.event.inputs.platform == 'both' || github.event.inputs.platform == 'ios' }}
     name: Build iOS (Direct APNs)
-    runs-on: xcode-27
+    runs-on: ${{ fromJSON(github.event.inputs.ios_runner == 'cloud' && '"xcode-27"' || '["self-hosted","macOS","ARM64","oasis-mac"]') }}
     defaults:
       run:
         working-directory: apps/mobile
@@ -207,10 +215,20 @@ jobs:
           xcrun --sdk iphoneos --show-sdk-version
 
       - uses: subosito/flutter-action@v2
+        if: ${{ github.event.inputs.ios_runner == 'cloud' }}
         with:
           flutter-version: '3.47.7'
           channel: 'stable'
           cache: true
+
+      - name: Use preinstalled local Flutter & CocoaPods (self-hosted)
+        if: ${{ github.event.inputs.ios_runner != 'cloud' }}
+        run: |
+          echo "/opt/homebrew/bin" >> "$GITHUB_PATH"
+          echo "$HOME/flutter/bin" >> "$GITHUB_PATH"
+          export PATH="/opt/homebrew/bin:$HOME/flutter/bin:$PATH"
+          flutter --version
+          pod --version
 
       - name: Install dependencies
         run: flutter pub get
@@ -428,6 +446,10 @@ jobs:
         if: always()
         run: |
           security delete-keychain "$RUNNER_TEMP/app-signing.keychain-db" 2>/dev/null || true
+          if [ -f "$HOME/Library/Keychains/login.keychain-db" ]; then
+            security list-keychains -d user -s "$HOME/Library/Keychains/login.keychain-db" 2>/dev/null || true
+            security default-keychain -d user -s "$HOME/Library/Keychains/login.keychain-db" 2>/dev/null || true
+          fi
           rm -f "$RUNNER_TEMP/dist.p12" "$RUNNER_TEMP/dist.mobileprovision" "$RUNNER_TEMP/profile.plist" "$RUNNER_TEMP/ExportOptions.plist"
           rm -rf "$HOME/.appstoreconnect/private_keys"
 
